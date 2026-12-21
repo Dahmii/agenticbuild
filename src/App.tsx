@@ -134,7 +134,7 @@ function App() {
             <h3>Your project brief is ready.</h3>
             <p>This is a local prototype. Your details have not been sent to a provider or stored on a server.</p>
             <button className="primary-button" onClick={() => { setSubmitted(false); setStep(4) }}>View your brief <ArrowRight size={16} /></button>
-            <button className="text-button" onClick={() => { setSubmitted(false); setStep(0) }}>Start a new brief</button>
+            <button className="text-button" onClick={() => { setSubmitted(false); setBrief(initialBrief); setStep(0) }}>Start a new brief</button>
           </div>
         ) : (
           <div className="brief-card">
