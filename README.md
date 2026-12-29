@@ -15,7 +15,7 @@ The first Agentic Web integration adds one read-only action, `website_get_projec
 
 The assistant can summarise the project brief and identify details that are missing or uncertain. It cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
 
-The brief is currently held in browser memory only. It is not saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
+The project details are kept in this browser tab only (session storage), so they survive the reload that saving an AI key causes. Contact details are never stored and are cleared on reload. Nothing is saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
 
 ## Agentic Web integration
 
@@ -66,7 +66,7 @@ For local testing, use an API key with a low spending limit. When finished, dele
 
 ## Important limitations
 
-- Project briefs are not persisted and will be lost when the page is refreshed.
+- Project briefs last only as long as the browser tab. Contact details are cleared when the page is refreshed.
 - The assistant only has access to the current project brief through its read action.
 - No real construction providers are listed, contacted or verified.
 - No enquiry or quotation is submitted.

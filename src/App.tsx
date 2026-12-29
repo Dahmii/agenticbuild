@@ -20,6 +20,35 @@ const initialBrief: Brief = {
   services: [], budget: '', timeline: '', name: '', email: '', phone: '',
 }
 
+// Saving an AI key reloads the page, so keep the project details for this browser tab.
+// Contact details are never stored: the visitor enters them again after a reload.
+const DRAFT_KEY = 'agenticbuild:draft'
+
+type Draft = { project: Omit<Brief, 'name' | 'email' | 'phone'>; step: number }
+
+function loadDraft(): { brief: Brief; step: number } {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as Draft | null
+    if (draft?.project && Array.isArray(draft.project.services)) {
+      return { brief: { ...initialBrief, ...draft.project }, step: Number(draft.step) || 0 }
+    }
+  } catch {
+    // Storage is blocked or the draft is unreadable: start with an empty brief.
+  }
+  return { brief: initialBrief, step: 0 }
+}
+
+function saveDraft(brief: Brief, step: number) {
+  const { name, email, phone, ...project } = brief
+  // Steps after the contact step need contact details, so return there at the latest.
+  const draft: Draft = { project, step: Math.min(step, 3) }
+  try {
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+  } catch {
+    // Storage is blocked: the brief still works until the page reloads.
+  }
+}
+
 const serviceOptions = [
   'Architecture & design', 'Structural engineering', 'Quantity surveying',
   'Construction & project delivery', 'Building services (MEP)', 'Interior design',
@@ -40,7 +69,8 @@ declare global {
 }
 
 function App() {
-  const [brief, setBrief] = useState<Brief>(initialBrief)
+  const [initialDraft] = useState(loadDraft)
+  const [brief, setBrief] = useState<Brief>(initialDraft.brief)
   const [submitted, setSubmitted] = useState(false)
   const briefRef = useRef(brief)
   const submittedRef = useRef(submitted)
@@ -62,8 +92,10 @@ function App() {
       delete window.AgenticBuildPage
     }
   }, [])
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(initialDraft.step)
   const [error, setError] = useState('')
+
+  useEffect(() => saveDraft(brief, step), [brief, step])
 
   const update = <K extends keyof Brief>(key: K, value: Brief[K]) =>
     setBrief(previous => ({ ...previous, [key]: value }))
