@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:network": "node scripts/build_network.mjs public/agenticbuild.hocon --manifest public/agent-manifest.json",
+    "check:network": "node scripts/build_network.mjs public/agenticbuild.hocon --manifest public/agent-manifest.json --check",
+    "serve:agent": "node scripts/serve_site.mjs dist --port 8080"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
