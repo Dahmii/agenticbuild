@@ -28,8 +28,8 @@ async function startAssistant() {
 
     if (status) {
       status.textContent = needsKey
-        ? "Assistant connected. Add your AI provider key in AI model settings to start chatting."
-        : "Assistant connected to your project brief."
+        ? "To start chatting, connect an AI provider in AI model settings."
+        : "Ready. The assistant can read your brief."
     }
   } catch (error) {
     console.error("AgenticBuild assistant startup failed.", error)

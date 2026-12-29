@@ -9,13 +9,17 @@ The current application lets a visitor create a construction project brief cover
 - Project type, name, location and current stage
 - Project description and requested construction services
 - Estimated budget and intended timeline
-- Contact details, used only in the website form and review screen
+- Contact details (optional), shown only on the visitor's own copy of the brief
 
 The first Agentic Web integration adds one read-only action, `website_get_project_brief`. It reads the live project brief from the same state used by the React form. The action deliberately excludes the visitor's name, email address and phone number.
 
 The assistant can summarise the project brief and identify details that are missing or uncertain. It cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
 
 The project details are kept in this browser tab only (session storage), so they survive the reload that saving an AI key causes. Contact details are never stored and are cleared on reload. Nothing is saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
+
+## Interface
+
+The form and the brief sit side by side. The brief fills in as the visitor answers, and can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
 
 ## Agentic Web integration
 
