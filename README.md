@@ -2,31 +2,75 @@
 
 AgenticBuild is an open, agent-accessible construction project discovery and enquiry platform.
 
-## Initial product direction
+## Current prototype
 
-The first release will help a project owner:
+The current application lets a visitor create a construction project brief covering:
 
-1. Describe a construction project and its requirements.
-2. Discover relevant construction service categories and clearly labelled demo providers.
-3. Turn project details into a structured request for quotation (RFQ).
-4. Review an enquiry before explicitly authorising any submission.
+- Project type, name, location and current stage
+- Project description and requested construction services
+- Estimated budget and intended timeline
+- Contact details, used only in the website form and review screen
 
-The initial dataset will be clearly identified as demonstration content. The application will not imply that sample providers are real, vetted, available, or endorsed.
+The first Agentic Web integration adds one read-only action, `website_get_project_brief`. It reads the live project brief from the same state used by the React form. The action deliberately excludes the visitor's name, email address and phone number.
 
-## Agentic Web direction
+The assistant can summarise the project brief and identify details that are missing or uncertain. It cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
 
-The website will expose a public agent network and browser runtime in line with the Cognizant Open Agentic Web Challenge. Agent actions that change state or contact another party must require appropriate user review and confirmation.
+The brief is currently held in browser memory only. It is not saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
 
-Official challenge reference: https://github.com/cognizant-ai-labs/agentic-web
+## Agentic Web integration
 
-## Planned stack
+The website uses the official browser runtime and network conventions from the Cognizant Open Agentic Web Challenge.
 
-- React
+- Network: `agenticbuild`
+- Front agent: `agenticbuild_assistant`
+- Website action: `website_get_project_brief` (read-only)
+- Network URL after deployment: `https://<your-domain>/agenticbuild`
+
+The runtime files in `public/runtime/` are copied unchanged from the official Agentic Web repository. Do not edit those files directly.
+
+## Stack
+
+- React 19
 - TypeScript
 - Vite
-- Tailwind CSS
-- Official Agentic Web runtime and network conventions
+- Tailwind CSS (available in the project; current interface uses its existing stylesheet)
+- Official Agentic Web browser runtime
 
-## Development
+## Local development
 
-Project setup and implementation instructions will be added as the application scaffold is established.
+Use Node.js 22 or newer for the official network build and validation scripts.
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Build and validate the agent network, then build the website:
+
+```bash
+npm run build:network
+npm run check:network
+npm run build
+```
+
+Serve the built site using the Agentic Web server (rather than `vite preview`, because the official server supplies the required headers for public agent-network files):
+
+```bash
+npm run serve:agent
+```
+
+Open http://127.0.0.1:8080/ and expand **AI model settings**. Add your own AI provider key and select **Save and start**. Never paste an API key into source code, a public file or a chat message.
+
+For local testing, use an API key with a low spending limit. When finished, delete the saved setup in the runtime settings and close the browser tab.
+
+## Important limitations
+
+- Project briefs are not persisted and will be lost when the page is refreshed.
+- The assistant only has access to the current project brief through its read action.
+- No real construction providers are listed, contacted or verified.
+- No enquiry or quotation is submitted.
+- The runtime sends visitor messages and project data it reads to the AI provider selected by the visitor.
+- The public network configuration and agent instructions are visible to anyone.
+
+Official challenge repository: https://github.com/cognizant-ai-labs/agentic-web
