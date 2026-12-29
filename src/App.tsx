@@ -163,7 +163,7 @@ function App() {
             <div className="success-icon"><Check size={24} /></div>
             <div className="eyebrow">BRIEF REVIEWED</div>
             <h3>Your project brief is ready.</h3>
-            <p>This is a local prototype. Your details have not been sent to a provider or stored on a server.</p>
+            <p>This is a local prototype. No construction provider has been contacted, and your brief has not been saved to a server.</p>
             <button className="primary-button" onClick={() => { setSubmitted(false); setStep(4) }}>View your brief <ArrowRight size={16} /></button>
             <button className="text-button" onClick={() => { setSubmitted(false); setBrief(initialBrief); setStep(0) }}>Start a new brief</button>
           </div>
@@ -176,7 +176,7 @@ function App() {
                   <span className="step-number">{step > index ? <Check size={13} /> : `0${index + 1}`}</span>{label}
                 </button>
               ))}
-              <div className="privacy-note"><ShieldCheck size={16} /><span>Your information stays in this prototype. Nothing is sent without your action.</span></div>
+              <div className="privacy-note"><ShieldCheck size={16} /><span>Your project details are shared with the AI provider only when the assistant reads them. Your contact details are excluded.</span></div>
             </div>
 
             <div className="brief-form">
