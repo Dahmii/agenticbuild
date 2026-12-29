@@ -1,6 +1,18 @@
 // Boots the official Agentic Web browser runtime for AgenticBuild.
+
+// React draws the assistant section after this script starts, so wait for it.
+async function waitForElement(selector, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const element = document.querySelector(selector)
+    if (element) return element
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  return null
+}
+
 async function startAssistant() {
-  const status = document.querySelector("#assistant-status")
+  const status = await waitForElement("#assistant-status")
   const siteBase = new URL("./", import.meta.url).href
 
   try {
