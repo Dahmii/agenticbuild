@@ -1,0 +1,61 @@
+/* AgenticBuild assistant mount. The official runtime files are copied unchanged. */
+.assistant {
+  margin: 72px auto;
+  width: min(1120px, calc(100% - 48px));
+}
+.assistant-heading {
+  max-width: 680px;
+  margin-bottom: 28px;
+}
+.assistant-heading h2 {
+  margin: 12px 0;
+}
+.assistant-heading p {
+  max-width: 620px;
+}
+.assistant-note,
+#assistant-status {
+  color: #66716c;
+  font-size: 0.9rem;
+}
+#agent-app {
+  --ns-font: inherit;
+  --ns-bg: #fff;
+  --ns-fg: #17221d;
+  --ns-primary: #244b3f;
+  --ns-accent: #244b3f;
+  --ns-border: #d8dfda;
+  --ns-panelbg: #fff;
+  --ns-msgbg: #f4f6f3;
+  --ns-muted: #66716c;
+}
+.assistant-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 16px;
+  margin-top: 16px;
+}
+#agent-app.ns-composed-app [data-ns-slot="chat"] {
+  height: 620px;
+}
+#agent-app .ns-chat {
+  background: var(--ns-bg);
+}
+#agent-app input[type="checkbox"],
+#agent-app input[type="radio"] {
+  width: auto;
+}
+#agent-app button {
+  margin: 0;
+}
+#agent-app .ns-msg {
+  overflow-wrap: break-word;
+}
+@media (max-width: 760px) {
+  .assistant {
+    width: min(100% - 32px, 1120px);
+  }
+  .assistant-panels {
+    grid-template-columns: 1fr;
+  }
+}
