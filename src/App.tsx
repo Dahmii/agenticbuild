@@ -59,9 +59,14 @@ function App() {
     }
 
     // Load the agent runtime only after the shared page API is available.
-    void import('/site.js').catch(error => {
-      console.error('AgenticBuild assistant could not be loaded.', error)
-    })
+    const script = document.createElement('script')
+    script.type = 'module'
+    script.src = '/site.js'
+    script.onerror = () => {
+      const status = document.querySelector('#assistant-status')
+      if (status) status.textContent = 'The assistant could not load. You can still use the project form directly.'
+    }
+    document.head.appendChild(script)
 
     return () => {
       delete window.AgenticBuildPage
