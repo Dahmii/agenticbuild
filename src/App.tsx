@@ -176,7 +176,7 @@ function App() {
                   <span className="step-number">{step > index ? <Check size={13} /> : `0${index + 1}`}</span>{label}
                 </button>
               ))}
-              <div className="privacy-note"><ShieldCheck size={16} /><span>Your project details are shared with the AI provider only when the assistant reads them. Your contact details are excluded.</span></div>
+              <div className="privacy-note"><ShieldCheck size={16} /><span>Your project details are shared with the AI provider only when the assistant reads them. The contact fields in this form are excluded from the project data action.</span></div>
             </div>
 
             <div className="brief-form">
@@ -235,7 +235,7 @@ function App() {
           <div className="eyebrow">YOUR PROJECT, WITH AN AI ASSISTANT</div>
           <h2 id="assistant-heading">Ask AgenticBuild.</h2>
           <p>Ask questions about the project brief you have entered. The assistant reads the same project details shown in the form.</p>
-          <p className="assistant-note">Your messages and the project details the assistant reads are sent to the AI provider selected in the settings. Contact details are not shared with the assistant.</p>
+          <p className="assistant-note">Your messages and the project details the assistant reads are sent to the AI provider selected in the settings. The contact fields in this form are excluded from the project data action.</p>
           <p id="assistant-status" role="status">Connecting the assistant… The project form remains available if the assistant cannot load.</p>
         </div>
         <div id="agent-app">
