@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, ClipboardList, Compass, HardHat, ShieldCheck } from 'lucide-react'
 
 type Brief = {
@@ -28,10 +28,46 @@ const serviceOptions = [
 
 const steps = ['Project basics', 'Scope & services', 'Budget & timeline', 'Your details', 'Review']
 
+declare global {
+  interface Window {
+    AgenticBuildPage?: {
+      getProjectBrief: () => {
+        status: 'in_progress' | 'ready_for_review'
+        project: Omit<Brief, 'name' | 'email' | 'phone'>
+      }
+    }
+  }
+}
+
 function App() {
   const [brief, setBrief] = useState<Brief>(initialBrief)
-  const [step, setStep] = useState(0)
   const [submitted, setSubmitted] = useState(false)
+  const briefRef = useRef(brief)
+  const submittedRef = useRef(submitted)
+  briefRef.current = brief
+  submittedRef.current = submitted
+
+  useEffect(() => {
+    window.AgenticBuildPage = {
+      getProjectBrief: () => {
+        const { name, email, phone, ...project } = briefRef.current
+        return {
+          status: submittedRef.current ? 'ready_for_review' : 'in_progress',
+          project: { ...project, services: [...project.services] },
+        }
+      },
+    }
+
+    // Load the agent runtime only after the shared page API is available.
+    void import('/site.js').catch(error => {
+      console.error('AgenticBuild assistant could not be loaded.', error)
+    })
+
+    return () => {
+      delete window.AgenticBuildPage
+    }
+  }, [])
+  const [step, setStep] = useState(0)
   const [error, setError] = useState('')
 
   const update = <K extends keyof Brief>(key: K, value: Brief[K]) =>
@@ -197,6 +233,24 @@ function App() {
             </div>
           </div>
         )}
+      </section>
+
+      <section id="assistant" className="assistant" aria-labelledby="assistant-heading">
+        <div className="assistant-heading">
+          <div className="eyebrow">YOUR PROJECT, WITH AN AI ASSISTANT</div>
+          <h2 id="assistant-heading">Ask AgenticBuild.</h2>
+          <p>Ask questions about the project brief you have entered. The assistant reads the same project details shown in the form.</p>
+          <p className="assistant-note">Your messages and the project details the assistant reads are sent to the AI provider selected in the settings. Contact details are not shared with the assistant.</p>
+          <p id="assistant-status" role="status">Connecting the assistant… The project form remains available if the assistant cannot load.</p>
+        </div>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div className="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
       </section>
 
       <section className="services-section" id="services">
