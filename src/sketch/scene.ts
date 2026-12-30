@@ -6,13 +6,11 @@ import {
 } from 'three'
 import type { Material, Object3D } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { OUTER, RAIL_HEIGHT, WALL_HEIGHT, draw, floorsOf, near, plots } from './plan'
+import { OUTER, RAIL_HEIGHT, SLAB, STOREY, WALL_HEIGHT, draw, floorsOf, near, plots } from './plan'
 import type { Kind, Plan, PlotId, Rect, Wall } from './plan'
 import { colours, floorOf, floors } from './taste'
 import type { ColourId, FloorId } from './taste'
 
-const SLAB = 0.15
-const STOREY = WALL_HEIGHT + SLAB
 
 // One moment between the flat drawing and the 3D house. Both animations are made of these.
 export type View = {
@@ -28,7 +26,9 @@ export type Scene = {
   raise: (height: number) => void
   play: () => void
   pose: (view: View) => void
-  project: (x: number, z: number) => [number, number]
+  // Between places in the house, measured from its middle at a height, and pixels on the canvas.
+  project: (x: number, z: number, y: number) => [number, number]
+  locate: (left: number, top: number, y: number) => [number, number] | null
   dispose: () => void
 }
 
@@ -254,7 +254,8 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
         lit.rotation.x = -Math.PI / 2
         lit.position.set((r.x0 + r.x1) / 2, 0.3, (r.y0 + r.y1) / 2)
         next.add(lit)
-      } else if (id === selected) {
+      }
+      if (id === selected) {
         // A yellow edge marks the chosen room and leaves its floor visible.
         const inset = 0.2
         const band = 0.09
@@ -384,6 +385,8 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       material.emissive.copy(flat).multiplyScalar(1 - up)
     }
     ink.color.lerpColors(chalk, pen, up)
+    // On the opening page a chosen room is filled in on the plan and edged in 3D.
+    if (bare) { highlight.visible = up < 0.02; chosenFloor.visible = !highlight.visible }
     boundary.opacity = up
     shade.opacity = 0.45 * up
     const edge = Math.hypot(shown?.plan.w ?? 12, shown?.plan.d ?? 12) / 2 + 1
@@ -460,8 +463,15 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       controls.enabled = false
       pose(view)
     },
-    project(x, z) {
-      const point = new Vector3(x, 0, z).project(camera)
+    locate(left, top, y) {
+      const { clientWidth: w, clientHeight: h } = host
+      const ray = new Raycaster()
+      ray.setFromCamera(new Vector2((left / w) * 2 - 1, 1 - (top / h) * 2), camera)
+      const hit = ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -y * rise), new Vector3())
+      return hit && [hit.x, hit.z]
+    },
+    project(x, z, y) {
+      const point = new Vector3(x, y * rise, z).project(camera)
       return [(point.x + 1) / 2 * host.clientWidth, (1 - point.y) / 2 * host.clientHeight]
     },
     dispose() {

@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { BriefSheet } from './BriefSheet'
 import { HouseCard, Studio } from './sketch/Studio'
 import { planSentence } from './sketch/plan'
+import type { Plan } from './sketch/plan'
 import { loadSiteLinks, saveShareSummary } from './share'
 import { tasteLines } from './sketch/taste'
 import { assistantSketch, sketch, useSketch } from './sketch/store'
@@ -181,6 +182,16 @@ function App() {
     if (built) document.querySelector('.house-card')?.scrollIntoView({ block: 'nearest' })
   }, [built])
 
+  // The visitor starts from the example house they changed at the top of the page.
+  const keepExample = (example: Plan) => {
+    sketch.adopt(example)
+    const words = planSentence(example, '50x100')
+    const own = brief.description && brief.description !== written.current && !brief.description.startsWith(sentence)
+    if (!own) written.current = words
+    setBrief(old => ({ ...old, projectType: old.projectType || 'Residential building', description: own ? old.description : words }))
+    openChat()
+  }
+
   // The way in without AI: a ready-made house to change by hand.
   const startByHand = () => {
     window.AgenticBuildPage?.createHouse({ bedrooms: 3, floors: 1 })
@@ -233,7 +244,7 @@ function App() {
       </header>
 
       <main id="top">
-        <Hero label={started ? 'Back to my house' : 'Describe your house'} onStart={() => openChat()} />
+        <Hero label={started ? 'Back to my house' : 'Describe your house'} onStart={() => openChat()} onKeep={keepExample} />
 
         <section className="assistant" id="assistant" aria-labelledby="assistant-heading">
           <div className="wrap">

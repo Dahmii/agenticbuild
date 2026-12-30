@@ -140,6 +140,11 @@ export const sketch = {
     return { here, noPlace }
   },
 
+  // Takes the example house the visitor changed on the opening page.
+  adopt(plan: Plan) {
+    record(now(), { plan, plot: '50x100', selected: null, onBrief: true, built: state.built + 1 }, 'The house you changed at the top of the page', 'visitor')
+  },
+
   // Changes which floor is on screen. It isn't an edit, so it adds no undo step.
   showFloor(level: 0 | 1) {
     if (state.plan.other && state.plan.level !== level) set({ plan: flip(state.plan), selected: null, placement: null, change: null })
