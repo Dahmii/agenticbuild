@@ -26,15 +26,17 @@ async function startAssistant() {
       && !booted.engine.publisherFundedLLM
       && (!booted.engine.byokKey || booted.engine.byokKey === "demo")
 
+    // Until an AI provider is connected, its settings come first.
+    document.querySelector("#agent-app")?.toggleAttribute("data-needs-key", needsKey)
     if (status) {
       status.textContent = needsKey
-        ? "To start chatting, connect an AI provider in AI model settings."
-        : "Ready. Ask for a change, or ask about your project."
+        ? "First, connect an AI provider below. Then describe your house."
+        : "Say it in your own words. You can undo anything the assistant does."
     }
   } catch (error) {
     console.error("AgenticBuild assistant startup failed.", error)
     if (status) {
-      status.textContent = "The assistant could not load. You can still use the project form directly."
+      status.textContent = "The assistant could not load. You can still start without AI."
     }
   }
 }

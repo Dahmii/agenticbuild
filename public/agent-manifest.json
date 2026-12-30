@@ -5,16 +5,16 @@
       "name": "agenticbuild",
       "front_man": "agenticbuild_assistant",
       "hocon": "./agenticbuild.network.json",
-      "description": "An assistant that reads and changes the visitor's house sketch and answers questions about their construction project brief on AgenticBuild.",
+      "description": "Describe the house you want. I'll sketch it, show it in 3D and write a brief for your architect.",
       "tags": [
         "construction",
         "agentic-website"
       ],
       "sample_queries": [
-        "Add a laundry room near the kitchen.",
-        "I want the sitting room to feel bright and open.",
-        "Make the main bedroom 1 metre wider.",
-        "What information is still missing from my project brief?",
+        "A 4-bedroom duplex in Ibadan with a laundry and a balcony.",
+        "I want a simple 3-bedroom bungalow that feels warm.",
+        "Make the kitchen bigger.",
+        "What is still missing from my brief?",
         "Find me a contractor and give me their phone number."
       ]
     }
@@ -71,15 +71,14 @@
     "module": "./site-actions.js",
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
-      "get_project_brief",
-      "get_house_sketch",
-      "set_room_size",
-      "start_house_sketch",
-      "set_upstairs",
+      "get_project",
+      "create_house",
+      "update_brief",
       "add_room",
       "try_another_spot",
       "change_room",
       "remove_room",
+      "set_upstairs",
       "set_house_style",
       "undo_house_change",
       "share_house"

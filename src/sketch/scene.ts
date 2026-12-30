@@ -2,7 +2,7 @@
 import {
   AmbientLight, BoxGeometry, BufferGeometry, CanvasTexture, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group,
   HemisphereLight, LineBasicMaterial, LineLoop, LineSegments, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera,
-  PlaneGeometry, Raycaster, RepeatWrapping, SRGBColorSpace, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer,
+  PlaneGeometry, Raycaster, RepeatWrapping, SRGBColorSpace, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer, Color, Plane, ShadowMaterial, Spherical,
 } from 'three'
 import type { Material, Object3D } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -18,6 +18,7 @@ export type Scene = {
   show: (plan: Plan, plot: PlotId, selected: string | null) => void
   setHeight: (height: number) => void
   raise: (height: number) => void
+  play: () => void
   dispose: () => void
 }
 
@@ -57,7 +58,7 @@ function floorPattern(id: FloorId): CanvasTexture {
   return pattern
 }
 
-export function createScene(host: HTMLElement, onSelect: (id: string | null) => void): Scene {
+export function createScene(host: HTMLElement, onSelect: (id: string | null) => void, bare = false): Scene {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
@@ -96,7 +97,8 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   const wood = new MeshLambertMaterial({ color: 0x7d5a3c })
   const ground = new MeshLambertMaterial({ color: 0x27404a })
   const boundary = new LineBasicMaterial({ color: 0x8aa0b0 })
-  const keep = new Set<Material>([cutWall, glass, ink, soft, wood, ground, boundary, chosenFloor, ...Object.values(paint), ...Object.values(flooring)])
+  const shade = new ShadowMaterial({ opacity: 0.45 })
+  const keep = new Set<Material>([shade, cutWall, glass, ink, soft, wood, ground, boundary, chosenFloor, ...Object.values(paint), ...Object.values(flooring)])
 
   let model = new Group()
   scene.add(model)
@@ -303,6 +305,14 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
 
   // The plot, with the house centred between the sides and set back from the road.
   const addPlot = (group: Group, plan: Plan, plot: PlotId) => {
+    if (bare) {
+      const floor = new Mesh(new PlaneGeometry(60, 60), shade)
+      floor.rotation.x = -Math.PI / 2
+      floor.position.set(plan.w / 2, -0.02, plan.d / 2)
+      floor.receiveShadow = true
+      group.add(floor)
+      return
+    }
     const size = plots[plot]
     const free = Math.max(size.d - plan.d - OUTER, 0)
     const y1 = plan.d + free * 0.45
@@ -371,6 +381,44 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
         height = 0.2 + (value - 0.2) * (1 - (1 - t) ** 3)
         build()
         if (t < 1) raising = requestAnimationFrame(step)
+      }
+      raising = requestAnimationFrame(step)
+    },
+    // Draws the plan from above as white lines, then turns it and raises the walls.
+    play() {
+      cancelAnimationFrame(raising)
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const solid = [...keep].filter(material => material !== ink && material !== boundary) as Material[]
+      const opacity = new Map(solid.map(material => [material, material === shade ? 0.45 : material === glass ? 0.45 : 1]))
+      const [white, dark] = [new Color(0xeef3f6), new Color(0x2a3c4b)]
+      const end = new Spherical().setFromVector3(new Vector3(13, 21, 23))
+      const sweep = new Plane(new Vector3(-1, 0, 0), 0)
+      const edge = Math.hypot(shown?.plan.w ?? 12, shown?.plan.d ?? 12) / 2 + 1
+      let last = 0
+      let played = 0
+      let seeThrough = false
+      controls.enabled = false
+      const step = (time: number) => {
+        // A slow computer plays it slower instead of skipping to the end.
+        played += last ? Math.min(time - last, 60) : 0
+        last = time
+        const drawn = Math.min(played / 1500, 1)
+        const t = Math.min(Math.max((played - 1800) / 1900, 0), 1)
+        const up = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
+        if (seeThrough !== up < 1) {
+          seeThrough = up < 1
+          solid.forEach(material => { material.transparent = seeThrough || material === glass || material === shade; material.depthWrite = !seeThrough; material.needsUpdate = true })
+        }
+        solid.forEach(material => { material.opacity = opacity.get(material)! * up })
+        ink.color.lerpColors(white, dark, up)
+        sweep.constant = -edge + drawn * edge * 2
+        renderer.clippingPlanes = drawn < 1 ? [sweep] : []
+        model.scale.y = 0.004 + 0.996 * up
+        camera.position.setFromSphericalCoords(fitted || 40, 0.001 + (end.phi - 0.001) * up, end.theta * up).add(controls.target)
+        camera.lookAt(controls.target)
+        ask()
+        if (t < 1) raising = requestAnimationFrame(step)
+        else { controls.enabled = true; controls.update() }
       }
       raising = requestAnimationFrame(step)
     },

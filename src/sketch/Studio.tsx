@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Redo2, Undo2 } from 'lucide-react'
+import { Pencil, Redo2, Undo2 } from 'lucide-react'
 import { HouseView } from './HouseView'
 import { Inspector } from './Inspector'
 import { PlanView } from './PlanView'
@@ -32,14 +32,19 @@ export function FloorSwitch({ name }: { name: string }) {
   )
 }
 
-export function Studio({ onUse }: { onUse: () => void }) {
-  const { plan, plot, unit, selected, past, future, onBrief } = useSketch()
+// Every drawing tool, for people who want to change the house by hand.
+export function Studio({ onDone }: { onDone: () => void }) {
+  const { plan, plot, unit, selected, past, future } = useSketch()
   const [view, setView] = useState<'plan' | '3d'>('plan')
   const numbers = facts(plan, plot)
   const floors = floorCount(plan)
 
   return (
-    <section className="studio wrap" id="sketch" aria-label="House sketch">
+    <section className="studio wrap" id="sketch" aria-labelledby="sketch-heading">
+      <div className="studio-head">
+        <h2 id="sketch-heading" tabIndex={-1}>Edit your house by hand</h2>
+        <button type="button" className="button button-quiet" onClick={onDone}>Done</button>
+      </div>
       <div className="tools">
         <fieldset className="tool">
           <legend>Bedrooms</legend>
@@ -129,24 +134,37 @@ export function Studio({ onUse }: { onUse: () => void }) {
       </div>
 
       <div className="studio-end">
-        <button type="button" className="button" onClick={onUse}>{onBrief ? 'Go to my brief' : 'Put this on my brief'}</button>
+        <button type="button" className="button" onClick={onDone}>Done</button>
         <p>This is a sketch to talk over with an architect. It isn’t a building plan.</p>
       </div>
     </section>
   )
 }
 
-// A small copy beside the chat, so the visitor sees what the assistant changed.
-export function SketchBesideChat() {
-  const { plan, unit, selected, change, past } = useSketch()
+// The visitor's house beside the chat. It draws itself when the assistant makes a new one.
+export function HouseCard({ onEdit }: { onEdit: () => void }) {
+  const { plan, plot, unit, selected, change, past, built } = useSketch()
+  const [view, setView] = useState<'3d' | 'plan'>('3d')
   return (
-    <div className="chat-sketch">
-      {plan.other && <FloorSwitch name="floor-by-chat" />}
-      <PlanView plan={plan} unit={unit} selected={selected} label="Your sketch as it is now" />
-      <p key={change?.key} className={change?.by === 'assistant' ? 'chat-change chat-change-new' : 'chat-change'}>
-        {change ? change.text : 'Changes the assistant makes show here.'}
-      </p>
-      <button type="button" className="icon-button" disabled={!past.length} onClick={() => sketch.undo()}><Undo2 size={18} aria-hidden /> Undo</button>
+    <div className="house-card">
+      <div className="house-card-top">
+        <div className="segments" role="group" aria-label="How to see the house">
+          {([['3d', '3D'], ['plan', 'Floor plan']] as const).map(([id, label]) => (
+            <label key={id}><input type="radio" name="card-view" checked={view === id} onChange={() => setView(id)} /><span>{label}</span></label>
+          ))}
+        </div>
+        {plan.other && <FloorSwitch name="card-floor" />}
+      </div>
+      <div className="house-card-view">
+        {view === '3d'
+          ? <HouseView plan={plan} plot={plot} selected={selected} play={built} />
+          : <PlanView plan={plan} unit={unit} selected={selected} label="Floor plan of your house" />}
+      </div>
+      <div className="house-card-end">
+        <p key={change?.key} role="status">{change?.text ?? 'Your house'}</p>
+        <button type="button" className="icon-button" disabled={!past.length} onClick={() => sketch.undo()}><Undo2 size={18} aria-hidden /> Undo</button>
+        <button type="button" className="icon-button" onClick={onEdit}><Pencil size={18} aria-hidden /> Edit by hand</button>
+      </div>
     </div>
   )
 }

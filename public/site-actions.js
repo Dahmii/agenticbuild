@@ -1,91 +1,71 @@
-// Agent actions read the same live project state used by the React form.
-function getProjectBrief() {
-  const page = window.AgenticBuildPage
-  if (!page) {
-    return {
-      ok: false,
-      reason: "The project form is still loading. Please try again shortly.",
-    }
-  }
-
-  // The page API intentionally excludes the visitor's name, email and phone number.
-  return {
-    ok: true,
-    ...page.getProjectBrief(),
-  }
-}
-
-// Every sketch action calls the same function as the page's own controls.
+// Every action calls the same functions as the page's own controls.
 function page(method) {
   return args => {
     const api = window.AgenticBuildPage
-    if (!api) return { ok: false, reason: "The house sketch is still loading. Please try again shortly." }
+    if (!api) return { ok: false, reason: "The page is still loading. Please try again shortly." }
     return api[method](args)
   }
 }
 
-const ROOM = { type: "string", maxLength: 40, description: "Room id from get_house_sketch, such as kitchen or bed1." }
+const ROOM = { type: "string", maxLength: 40, description: "Room id from get_project, such as kitchen or bed1." }
 const ROOM_TYPES = ["laundry", "study", "prayer", "pantry", "store", "toilet", "bathroom", "bedroom", "lounge", "dining", "kitchen", "balcony"]
+const LOOKS = ["bright", "warm", "calm", "bold"]
 const COLOURS = ["white", "cream", "sand", "clay", "sage", "sky", "navy", "charcoal"]
 
 export function registerActions(actions) {
   actions.register({
-    name: "get_project_brief",
-    description: "Read the visitor's current project brief from the live page: type, name, location, stage, description, services, budget, timeline and whether it is finished. It never returns their name, email or phone number. Do not infer missing values.",
-    effect: "read",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
-    execute: getProjectBrief,
-  })
-
-  actions.register({
-    name: "get_house_sketch",
-    description: "Read the visitor's current sketch, one floor or two: every room's id, name, inside size in metres, wishes, notes and finishes, plus the look, house and plot sizes, a rough block count with its basis, and things to check. Width runs side to side, depth runs back to front.",
+    name: "get_project",
+    description: "Read the visitor's current brief and sketch: what the brief still needs, every room's id, name, inside size in metres, wishes and finishes, the house and plot sizes, a rough block count with its basis, and things to check. Width runs side to side, depth back to front. It never returns their name, email or phone number.",
     effect: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    execute: page("getHouseSketch"),
+    execute: page("getProject"),
   })
 
   actions.register({
-    name: "set_room_size",
-    description: "Change the inside width, depth or both of one room. Neighbouring rooms give or take the space, and the house grows only when they cannot. Returns what changed, and reached_exactly: false when a wall could not move far enough.",
+    name: "create_house",
+    description: "Sketch a new house from the visitor's description, in one call, and put it on their brief. It replaces the sketch on screen. Every house already has a sitting room, dining, kitchen, store and bathrooms, and a two-floor house has stairs and a visitors' toilet. Returns the rooms made and what the brief still needs.",
     effect: "write",
     inputSchema: {
       type: "object",
       properties: {
-        room: ROOM,
-        width_m: { type: "number", minimum: 1, maximum: 15, description: "New inside width in metres, side to side. Leave out to keep it." },
-        depth_m: { type: "number", minimum: 1, maximum: 15, description: "New inside depth in metres, back to front. Leave out to keep it." },
+        bedrooms: { type: "integer", minimum: 1, maximum: 8, description: "Use 3 if they didn't say." },
+        floors: { type: "integer", minimum: 1, maximum: 2, description: "2 for a duplex or storey building." },
+        plot: { type: "string", enum: ["50x100", "60x120", "100x100"], description: "In feet, only if they said." },
+        rooms: { type: "array", items: { type: "string", enum: ROOM_TYPES }, maxItems: 6, description: "Extra rooms they asked for." },
+        look: { type: "string", enum: LOOKS, description: "Closest look, if they described a style." },
+        outside: { type: "string", enum: COLOURS, description: "Outside colour, if they said." },
+        wish: { type: "string", maxLength: 300, description: "Anything they want that the sketch can't show, such as a pool." },
+        location: { type: "string", maxLength: 80, description: "Where it is, if they said." },
       },
-      required: ["room"],
+      required: ["bedrooms", "floors"],
       additionalProperties: false,
     },
-    execute: page("setRoomSize"),
+    execute: page("createHouse"),
   })
 
   actions.register({
-    name: "start_house_sketch",
-    description: "Replace the sketch with a new starter layout: 1 to 4 bedrooms on one floor, or 3 to 5 on two floors (a duplex). This drops added rooms and wall changes, so use it only for a fresh start. To add a bedroom, use add_room.",
+    name: "update_brief",
+    description: "Fill in the brief with what the visitor said. Use only what they said, never a guess. Returns what is still needed, or finished: true.",
     effect: "write",
     inputSchema: {
       type: "object",
       properties: {
-        bedrooms: { type: "integer", minimum: 1, maximum: 5, description: "Number of bedrooms the visitor asked for." },
-        floors: { type: "integer", minimum: 1, maximum: 2, description: "2 for a duplex or storey building. Default 1." },
-        plot: { type: "string", enum: ["50x100", "60x120", "100x100"], description: "Plot size in feet, only if the visitor gave one." },
+        location: { type: "string", maxLength: 80 },
+        project_name: { type: "string", maxLength: 60 },
+        stage: { type: "string", enum: ["idea", "planning", "design", "ready", "building", "renovation"] },
+        budget: { type: "string", enum: ["below_5m", "5m_20m", "20m_50m", "50m_100m", "100m_250m", "above_250m", "not_sure"], description: "Naira." },
+        start: { type: "string", enum: ["soon", "1_3_months", "3_6_months", "6_12_months", "over_a_year", "exploring"] },
+        help: { type: "array", items: { type: "string", enum: ["survey", "architect", "structural", "electrical_plumbing", "quantity_surveyor", "builder", "interior", "not_sure"] }, maxItems: 7 },
+        details: { type: "string", maxLength: 300, description: "Other facts, written as the visitor would, such as: I own the land." },
       },
-      required: ["bedrooms"],
       additionalProperties: false,
     },
-    execute: page("startHouseSketch"),
+    execute: page("updateBrief"),
   })
 
   actions.register({
     name: "set_upstairs",
-    description: "Add an upstairs to the visitor's current house, or remove it. Adding keeps the ground floor, finds a place for stairs and lays out bedrooms above. Every room id upstairs starts with up-, such as up-bed1 for the first bedroom there.",
+    description: "Add an upstairs to the visitor's current house, or remove it. Adding keeps the ground floor, finds a place for stairs and lays out bedrooms above.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -124,12 +104,14 @@ export function registerActions(actions) {
 
   actions.register({
     name: "change_room",
-    description: "Change what a room is for or how it should feel. The light wish gives bigger windows and open widens its doorway, and both show in the sketch. quiet, storage and access are saved for the architect. Put other wishes for the room in note.",
+    description: "Change one room: its size, use, name, finish or feel. The light wish gives bigger windows and open widens its doorway, and both show in the sketch. quiet, storage and access are saved for the architect. Put other wishes for the room in note. reached_exactly: false means a wall could not move that far.",
     effect: "write",
     inputSchema: {
       type: "object",
       properties: {
         room: ROOM,
+        width_m: { type: "number", minimum: 1, maximum: 15, description: "New inside width." },
+        depth_m: { type: "number", minimum: 1, maximum: 15, description: "New inside depth." },
         use: { type: "string", enum: ROOM_TYPES, description: "New use, such as turning the store into a laundry." },
         name: { type: "string", maxLength: 30, description: "New name." },
         wishes: { type: "array", items: { type: "string", enum: ["light", "open", "quiet", "storage", "access"] }, maxItems: 5, description: "Wishes to add." },
@@ -158,7 +140,7 @@ export function registerActions(actions) {
     inputSchema: {
       type: "object",
       properties: {
-        look: { type: "string", enum: ["bright", "warm", "calm", "bold"], description: "The closest look to what the visitor described." },
+        look: { type: "string", enum: LOOKS },
         outside: { type: "string", enum: COLOURS, description: "Closest outside wall colour." },
         wish: { type: "string", maxLength: 300, description: "The wish, in the visitor's words." },
       },

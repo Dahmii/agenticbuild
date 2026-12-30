@@ -2,7 +2,7 @@
 // actions all change the same plan through the same functions.
 import { useSyncExternalStore } from 'react'
 import {
-  bedroomChoices, countBedrooms, facts, flip, floorsOf, insideSize, measure, moveWall, planSentence, plots, resizeRoom, starterPlan, wallPosition,
+  bedroomChoices, countBedrooms, everyRoom, facts, flip, floorsOf, insideSize, measure, moveWall, planSentence, plots, resizeRoom, starterPlan, wallPosition,
 } from './plan'
 import type { Floors, Plan, PlotId, Room, Unit, WallId } from './plan'
 import { addUpstairs, findSpots, neighbours, removeRoom, removeUpstairs, roomTypeIds, roomTypes, roomTypesOn, useRoomAs } from './rooms'
@@ -22,6 +22,7 @@ export type SketchState = Snapshot & {
   future: Snapshot[]
   change: Change | null
   placement: Placement | null
+  built: number // goes up each time a whole house is made, so the page can show it being drawn
 }
 
 // Bump the number when starter layouts or wall ids change, so old saved sketches are ignored.
@@ -29,7 +30,7 @@ const KEY = 'agenticbuild:sketch:3'
 
 function load(): SketchState {
   const fresh: SketchState = {
-    plan: starterPlan(3), plot: '50x100', unit: 'm', onBrief: false, selected: null, past: [], future: [], change: null, placement: null,
+    plan: starterPlan(3), plot: '50x100', unit: 'm', onBrief: false, selected: null, past: [], future: [], change: null, placement: null, built: 0,
   }
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? 'null')
@@ -69,7 +70,7 @@ function record(before: Snapshot, next: Partial<SketchState>, text: string, by: 
 }
 
 // A new layout keeps the look and wishes for the whole house.
-function newLayout(bedrooms: number, floors: Floors): Plan {
+export function newLayout(bedrooms: number, floors: Floors): Plan {
   const { look, outside, note } = state.plan
   const plan = starterPlan(bedrooms, floors)
   return { ...(look ? applyLook(plan, look) : plan), outside, note }
@@ -84,6 +85,9 @@ const placed = (spot: Spot) => {
   return `${spot.plan.rooms[spot.id].name} added beside ${spot.beside}. ${grew ? `The house grew by ${grew} m².` : 'The house stayed the same size.'}`
 }
 
+export type HouseRequest = {
+  bedrooms: number; floors: Floors; plot?: PlotId; rooms?: RoomTypeId[]; look?: LookId; outside?: ColourId; wish?: string
+}
 export type RoomTaste = Partial<Pick<Room, 'name' | 'floor' | 'walls' | 'wishes' | 'note'>>
 export type HouseTaste = Partial<Pick<Plan, 'outside' | 'note'>>
 
@@ -95,7 +99,10 @@ export const sketch = {
   get: () => state,
   select: (selected: string | null) => set({ selected }),
   setUnit: (unit: Unit) => set({ unit }),
-  putOnBrief: (onBrief: boolean) => set({ onBrief }),
+  reset() {
+    set({ ...load(), plan: newLayout(3, 1), onBrief: false, selected: null, past: [], future: [], change: null, placement: null })
+  },
+
 
   setPlot(plot: PlotId, by: Change['by'] = 'visitor') {
     if (plot !== state.plot) record(now(), { plot }, `Plot changed to ${plots[plot].label}`, by)
@@ -106,6 +113,31 @@ export const sketch = {
     const choices: readonly number[] = bedroomChoices[floors]
     const count = Math.min(Math.max(bedrooms, choices[0]), choices[choices.length - 1])
     record(now(), { plan: newLayout(count, floors), plot, selected: null }, layoutName(count, floors), by)
+  },
+
+  // Builds a whole house from a description, as one undo step.
+  create({ bedrooms, floors: storeys, plot = state.plot, rooms = [], look, outside, wish }: HouseRequest, by: Change['by'] = 'visitor') {
+    const choices: readonly number[] = bedroomChoices[storeys]
+    const start = Math.min(Math.max(bedrooms, choices[0]), choices[choices.length - 1])
+    let plan = newLayout(start, storeys)
+    if (look) plan = applyLook(plan, look)
+    const here: string[] = []
+    const noPlace: string[] = []
+    const wanted = [...Array.from({ length: Math.max(0, bedrooms - start) }, (): RoomTypeId => 'bedroom'), ...rooms]
+    for (const type of wanted) {
+      const { name, kind } = roomTypes[type]
+      const have = everyRoom(plan).some(([id, room]) => id.startsWith(type) || room.name === name || (kind === 'balcony' && room.kind === kind))
+      if (type !== 'bedroom' && have) { here.push(name); continue }
+      const upstairs = plan.other !== undefined && (type === 'bedroom' || type === 'lounge' || type === 'balcony')
+      if (plan.other && plan.level !== Number(upstairs)) plan = flip(plan)
+      const spot = roomTypesOn(plan.level).includes(type) ? findSpots(plan, type, plot)[0] : undefined
+      if (spot) plan = spot.plan
+      else noPlace.push(name)
+    }
+    if (plan.level) plan = flip(plan)
+    plan = { ...plan, ...(outside ? { outside } : {}), note: wish?.trim().slice(0, 600) || undefined }
+    record(now(), { plan, plot, selected: null, onBrief: true, built: state.built + 1 }, `New ${countBedrooms(plan)}-bedroom ${storeys === 2 ? 'duplex' : 'bungalow'}`, by)
+    return { here, noPlace }
   },
 
   // Changes which floor is on screen. It isn't an edit, so it adds no undo step.
@@ -283,13 +315,27 @@ const joinNotes = (old: string | undefined, added: string) => [old, added.trim()
 export const assistantSketch = {
   getHouseSketch: () => ({ ok: true as const, ...describeSketch() }),
 
-  startHouseSketch({ bedrooms, floors: storeys = 1, plot }: { bedrooms: number; floors?: number; plot?: string }): Refusal | Done {
+  createHouse({ bedrooms, floors: storeys = 1, plot, rooms = [], look, outside, wish }: {
+    bedrooms: number; floors?: number; plot?: string; rooms?: string[]; look?: string; outside?: string; wish?: string
+  }): Refusal | Done {
     if (storeys !== 1 && storeys !== 2) return refuse('A sketch can have 1 or 2 floors.', 'floors')
-    const choices: readonly number[] = bedroomChoices[storeys]
-    if (!choices.includes(bedrooms)) return refuse(`Layouts with ${storeys === 1 ? 'one floor' : 'two floors'} start with ${choices[0]} to ${choices.at(-1)} bedrooms. Start with one of those, then add or remove bedrooms.`, 'bedrooms')
+    if (!Number.isInteger(bedrooms) || bedrooms < 1 || bedrooms > 8) return refuse('Choose 1 to 8 bedrooms.', 'bedrooms')
     if (plot && !(plot in plots)) return refuse(`Choose a plot from ${Object.keys(plots).join(', ')}.`, 'plot')
-    sketch.start(bedrooms, storeys, 'assistant', (plot as PlotId) ?? state.plot)
-    return { ok: true, changed: state.change?.text ?? '', summary: planSentence(state.plan, state.plot) }
+    if (look && !(lookIds as string[]).includes(look)) return refuse(`Choose a look from ${lookIds.join(', ')}.`, 'look')
+    if (outside && !(outside in colours)) return refuse(`Choose a colour from ${Object.keys(colours).join(', ')}.`, 'outside')
+    const unknown = rooms.filter(type => !isType(type))
+    if (unknown.length) return refuse(`Choose rooms from ${roomTypeIds.join(', ')}.`, 'rooms')
+    const { here, noPlace } = sketch.create({
+      bedrooms, floors: storeys, plot: plot as PlotId | undefined, rooms: rooms as RoomTypeId[], look: look as LookId | undefined, outside: outside as ColourId | undefined, wish,
+    }, 'assistant')
+    const made = countBedrooms(state.plan)
+    return {
+      ok: true, changed: state.change?.text ?? '', summary: planSentence(state.plan, state.plot),
+      rooms: floorsOf(state.plan).map(floor => `${floorName(floor.level)}: ${Object.values(floor.rooms).map(item => item.name).join(', ')}`),
+      ...(here.length ? { already_included: here } : {}), ...(noPlace.length ? { no_good_place_for: noPlace } : {}),
+      ...(made !== bedrooms ? { bedrooms_made: made, why: storeys === 2 ? 'Two-floor layouts start with 3 bedrooms.' : 'Some bedrooms did not fit.' } : {}),
+      things_to_check: facts(state.plan, state.plot).checks,
+    }
   },
 
   setUpstairs({ upstairs }: { upstairs: boolean }): Refusal | Done {
@@ -299,16 +345,6 @@ export const assistantSketch = {
       ok: true, changed: state.change?.text ?? '', summary: planSentence(state.plan, state.plot),
       ...(upstairs ? { upstairs_rooms: Object.values(state.plan.rooms).map(item => item.name) } : {}),
     }
-  },
-
-  setRoomSize({ room, width_m, depth_m }: { room: string; width_m?: number; depth_m?: number }): Refusal | Done {
-    if (!has(room)) return noRoom(room)
-    if (width_m === undefined && depth_m === undefined) return refuse('Give a width, a depth or both.', 'width_m')
-    const before = state.plan
-    sketch.resize(room, { width: width_m, depth: depth_m }, 'assistant')
-    const size = insideSize(state.plan, measure(state.plan).rects[room])
-    const reached = (asked: number | undefined, got: number) => asked === undefined || Math.abs(asked - got) < 0.06
-    return done(before, { asked_for: { width_m, depth_m }, reached_exactly: reached(width_m, size.width) && reached(depth_m, size.depth) })
   },
 
   addRoom({ type, name, beside, floor }: { type: string; name?: string; beside?: string; floor?: string }): Refusal | Done {
@@ -332,7 +368,7 @@ export const assistantSketch = {
     return done(before, { new_room: state.placement?.id })
   },
 
-  changeRoom({ room, use, name, wishes: wants, note, floor, walls }: { room: string; use?: string; name?: string; wishes?: string[]; note?: string; floor?: string; walls?: string }): Refusal | Done {
+  changeRoom({ room, width_m, depth_m, use, name, wishes: wants, note, floor, walls }: { room: string; width_m?: number; depth_m?: number; use?: string; name?: string; wishes?: string[]; note?: string; floor?: string; walls?: string }): Refusal | Done {
     if (!has(room)) return noRoom(room)
     if (use !== undefined && !isType(use)) return refuse(`Choose a use from ${roomTypeIds.join(', ')}.`, 'use')
     if (floor && !(floor in floors)) return refuse(`Choose a floor from ${Object.keys(floors).join(', ')}.`, 'floor')
@@ -352,9 +388,14 @@ export const assistantSketch = {
       ...(note?.trim() ? { note: joinNotes(current.note, note) } : {}),
       ...(floor ? { floor: floor as FloorId } : {}), ...(walls ? { walls: walls as ColourId } : {}),
     }
+    const sized = width_m !== undefined || depth_m !== undefined
+    if (!use && !sized && !Object.keys(taste).length) return refuse('Say what to change about the room.')
     if (Object.keys(taste).length) sketch.tasteRoom(room, taste, 'assistant')
-    else if (!use) return refuse('Say what to change about the room.')
-    return done(before)
+    if (!sized) return done(before)
+    sketch.resize(room, { width: width_m, depth: depth_m }, 'assistant')
+    const size = insideSize(state.plan, measure(state.plan).rects[room])
+    const reached = (asked: number | undefined, got: number) => asked === undefined || Math.abs(asked - got) < 0.06
+    return done(before, { reached_exactly: reached(width_m, size.width) && reached(depth_m, size.depth) })
   },
 
   removeRoom({ room }: { room: string }): Refusal | Done {

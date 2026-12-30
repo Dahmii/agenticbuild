@@ -56,7 +56,7 @@ export function BriefSheet({ brief, onEdit }: { brief: Brief; onEdit: (step: num
             <span className="sheet-label">House sketch</span>
             <strong>{countBedrooms(plan)} {countBedrooms(plan) === 1 ? 'bedroom' : 'bedrooms'}, {showArea(facts(plan, plot).floorArea, unit)}{plan.other ? ' on two floors' : ''}</strong>
             <span>For discussion. Not a building plan.</span>
-            <a className="screen-only" href="#sketch">Change the sketch</a>
+            <a className="screen-only" href="#assistant">Change the house</a>
           </figcaption>
         </figure>
       )}

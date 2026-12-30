@@ -11,9 +11,9 @@ The current application lets a visitor create a construction project brief cover
 - Estimated budget and intended timeline
 - Contact details (optional), shown only on the visitor's own copy of the brief
 
-The first Agentic Web integration adds one read-only action, `website_get_project_brief`. It reads the live project brief from the same state used by the React form. The action deliberately excludes the visitor's name, email address and phone number.
+The visitor describes a house in the chat. The assistant draws it with `website_create_house`, asks for the missing details and fills in the brief with `website_update_brief`. `website_get_project` reads both. They use the same live state as the page, and reading deliberately excludes the visitor's name, email address and phone number.
 
-The assistant can summarise the project brief and identify details that are missing or uncertain. It cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
+The assistant cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
 
 The project details are kept in this browser tab only (session storage), so they survive the reload that saving an AI key causes. A short summary, without contact details, also stays in this browser (local storage) so the visitor can share it with another website. Contact details are never stored and are cleared on reload. Nothing is saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
 
@@ -31,7 +31,7 @@ Two-floor houses share their outside walls, and the stairs stay lined up when wa
 
 ## Interface
 
-The form and the brief sit side by side. The brief fills in as the visitor answers, and can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
+The page has three steps: describe the house, see it beside the chat, then the brief. The drawing tools open with "Edit by hand". The opening animation is in `src/sketch/scene.ts` (`play`). The brief can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
 
 ## Agentic Web integration
 
@@ -39,7 +39,7 @@ The website uses the official browser runtime and network conventions from the C
 
 - Network: `agenticbuild`
 - Front agent: `agenticbuild_assistant`
-- Website action: `website_get_project_brief` (read-only)
+- Website actions: listed in `public/site-actions.js` and `public/agent-manifest.json`
 - Network URL after deployment: `https://<your-domain>/agenticbuild`
 
 The runtime files in `public/runtime/` are copied unchanged from the official Agentic Web repository. Do not edit those files directly.
@@ -83,7 +83,7 @@ For local testing, use an API key with a low spending limit. When finished, dele
 ## Important limitations
 
 - Project briefs last only as long as the browser tab, apart from the sharing summary, which stays until the visitor clears this site's data. Contact details are cleared when the page is refreshed.
-- The assistant only has access to the current project brief through its read action.
+- The assistant only has access to the project through its website actions.
 - No real construction providers are listed, contacted or verified.
 - No enquiry or quotation is submitted.
 - The runtime sends visitor messages and project data it reads to the AI provider selected by the visitor.

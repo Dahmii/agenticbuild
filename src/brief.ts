@@ -43,13 +43,13 @@ export const NOT_SURE = 'Not sure yet'
 
 // Listed in the order a new building usually needs them.
 export const services = [
-  { name: 'Land surveying & geotechnical investigation', does: 'Measures the plot and tests the soil', when: 'Before design starts, because soil affects the foundation' },
-  { name: 'Architecture & design', does: 'Plans the layout and prepares the drawings', when: 'Once you know the plot and roughly what you want' },
-  { name: 'Structural engineering', does: 'Designs the foundation, columns, beams and slabs', when: 'Alongside the architect, before construction' },
-  { name: 'Building services (MEP)', does: 'Designs electrical, plumbing and cooling systems', when: 'During design, before walls and slabs go up' },
-  { name: 'Quantity surveying', does: 'Works out materials, quantities and cost', when: 'When you have drawings, before you agree a price' },
-  { name: 'Construction & project delivery', does: 'Builds the project and runs the site', when: 'When drawings, approvals and budget are ready' },
-  { name: 'Interior design', does: 'Plans finishes, fittings and furniture', when: 'Before finishing work starts' },
+  { name: 'Land surveying & geotechnical investigation', does: 'Measures the plot and tests the soil' },
+  { name: 'Architecture & design', does: 'Plans the layout and prepares the drawings' },
+  { name: 'Structural engineering', does: 'Designs the foundation, columns, beams and slabs' },
+  { name: 'Building services (MEP)', does: 'Designs electrical, plumbing and cooling systems' },
+  { name: 'Quantity surveying', does: 'Works out materials, quantities and cost' },
+  { name: 'Construction & project delivery', does: 'Builds the project and runs the site' },
+  { name: 'Interior design', does: 'Plans finishes, fittings and furniture' },
 ]
 
 export function toggleService(selected: string[], service: string): string[] {
@@ -79,6 +79,47 @@ export function checkStep(brief: Brief, step: number): FieldErrors {
     errors.email = 'Enter a full email address, like name@example.com, or leave it empty.'
   }
   return errors
+}
+
+// Short codes for the assistant, in the same order as the choices above.
+const codes = {
+  stage: ['idea', 'planning', 'design', 'ready', 'building', 'renovation'],
+  budget: ['below_5m', '5m_20m', '20m_50m', '50m_100m', '100m_250m', 'above_250m', 'not_sure'],
+  start: ['soon', '1_3_months', '3_6_months', '6_12_months', 'over_a_year', 'exploring'],
+  help: ['survey', 'architect', 'structural', 'electrical_plumbing', 'quantity_surveyor', 'builder', 'interior', 'not_sure'],
+}
+
+export type BriefUpdate = { location?: string; project_name?: string; stage?: string; budget?: string; start?: string; help?: string[]; details?: string }
+
+export function applyUpdate(brief: Brief, { location, project_name, stage, budget, start, help, details }: BriefUpdate): Brief | { reason: string; field: string } {
+  const pick = (kind: keyof typeof codes, options: readonly string[], code: string) => options[codes[kind].indexOf(code)]
+  // This site is for planning a home, so that is the type until the visitor picks another.
+  const next = { ...brief, projectType: brief.projectType || 'Residential building' }
+  if (location?.trim()) next.location = location.trim()
+  if (project_name?.trim()) next.projectName = project_name.trim()
+  if (details?.trim()) next.description = [brief.description.trim(), details.trim()].filter(Boolean).join(' ').slice(0, 1000)
+  const choices = [['stage', 'stage', stages, stage], ['budget', 'budget', budgets, budget], ['start', 'timeline', timelines, start]] as const
+  for (const [kind, field, options, code] of choices) {
+    if (code === undefined) continue
+    const value = pick(kind, options, code)
+    if (!value) return { reason: `Choose ${kind} from ${codes[kind].join(', ')}.`, field: kind }
+    next[field] = value
+  }
+  if (help?.length) {
+    const names = help.map(code => pick('help', [...services.map(service => service.name), NOT_SURE], code))
+    if (names.some(name => !name)) return { reason: `Choose help from ${codes.help.join(', ')}.`, field: 'help' }
+    next.services = names.reduce((all, name) => (all.includes(name) ? all : toggleService(all, name)), next.services)
+  }
+  return next
+}
+
+// What the brief still needs, in words the assistant can use in a question.
+export function stillMissing(brief: Brief): string[] {
+  return [
+    ...(!brief.location.trim() ? ['location'] : []), ...(!brief.stage ? ['stage: how far along they are'] : []),
+    ...(!brief.budget ? ['budget range in naira'] : []), ...(!brief.timeline ? ['start: when they want to begin'] : []),
+    ...(!brief.services.length ? ['help: which professionals they need'] : []),
+  ]
 }
 
 export function briefAsText(brief: Brief, taste: string[] = []): string {

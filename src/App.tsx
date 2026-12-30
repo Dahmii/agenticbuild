@@ -2,51 +2,62 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Check } from 'lucide-react'
 import { BriefSheet } from './BriefSheet'
-import { SketchBesideChat, Studio } from './sketch/Studio'
-import { planSentence } from './sketch/plan'
+import { HouseCard, Studio } from './sketch/Studio'
+import { HouseView } from './sketch/HouseView'
+import { flip, planSentence } from './sketch/plan'
 import { loadSiteLinks, saveShareSummary } from './share'
-import { tasteLines } from './sketch/taste'
-import { assistantSketch, sketch, useSketch } from './sketch/store'
+import { applyLook, tasteLines } from './sketch/taste'
+import { assistantSketch, newLayout, sketch, useSketch } from './sketch/store'
 import { Choice, FieldError, TextField } from './fields'
 import {
-  NOT_SURE, briefAsText, budgets, checkStep, emptyBrief, loadDraft, projectTypes,
-  saveDraft, services, stages, timelines, toggleService,
+  NOT_SURE, applyUpdate, briefAsText, budgets, checkStep, emptyBrief, loadDraft, projectTypes,
+  saveDraft, services, stages, stillMissing, timelines, toggleService,
 } from './brief'
-import type { Brief, FieldErrors, Project } from './brief'
+import type { Brief, BriefUpdate, FieldErrors, Project } from './brief'
 
 const steps = ['Basics', 'Scope', 'Budget and time', 'Contact']
 
-const questions = [
-  'Add a laundry room near the kitchen.',
-  'Turn my house into a duplex.',
-  'What is still missing from my brief?',
-]
+// The house in the opening animation: a duplex, seen with its upstairs on top.
+const example = flip(applyLook(newLayout(4, 2), 'warm'))
 
-declare global {
-  interface Window {
-    AgenticBuildPage?: typeof assistantSketch & {
-      getProjectBrief: () => {
-        status: 'in_progress' | 'ready_for_review'
-        project: Project
-      }
-    }
-  }
+const gapNames: Record<string, string> = {
+  location: 'Where it is', stage: 'How far along you are', budget: 'Your budget, roughly', start: 'When you want to start', help: 'Who you need help from',
 }
 
-function askAssistant(question: string) {
+const ideas = [
+  'A 4-bedroom duplex in Ibadan with a laundry and a balcony',
+  'A simple 3-bedroom bungalow that feels warm',
+  'A house for my parents, easy to walk around, with a prayer room',
+]
+const changes = ['Make the kitchen bigger', 'Add a study', 'What is still missing from my brief?']
+
+type AssistantApi = Omit<typeof assistantSketch, 'getHouseSketch' | 'createHouse'> & {
+  getProject: () => object
+  createHouse: (request: Parameters<typeof assistantSketch.createHouse>[0] & { location?: string }) => object
+  updateBrief: (update: BriefUpdate) => object
+}
+
+declare global {
+  interface Window { AgenticBuildPage?: AssistantApi }
+}
+
+// Opens the chat, ready to type. An idea is filled in for the visitor to change or send.
+function openChat(message?: string) {
+  document.getElementById('assistant')?.scrollIntoView({ block: 'start' })
   const input = document.querySelector<HTMLInputElement>('#agent-app .ns-input')
   if (!input) return
-  input.value = question
-  input.focus()
+  if (message) input.value = message
+  input.focus({ preventScroll: true })
 }
 
 function App() {
-  const { plan, plot, onBrief, past } = useSketch()
+  const { plan, plot, onBrief, past, built } = useSketch()
   const [financeUrl, setFinanceUrl] = useState('')
   const [draft] = useState(loadDraft)
   const [brief, setBrief] = useState<Brief>(draft.brief)
   const [step, setStep] = useState(draft.step)
-  const [finished, setFinished] = useState(draft.finished)
+  const [filling, setFilling] = useState(false) // the brief's questions are open
+  const [editing, setEditing] = useState(false) // the drawing tools are open
   const [errors, setErrors] = useState<FieldErrors>({})
   const [copied, setCopied] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
@@ -54,28 +65,57 @@ function App() {
   const moveFocus = useRef(false)
   const showFirstError = useRef(false)
 
-  // The assistant's action reads the same live state as the form.
-  const briefRef = useRef(brief)
-  const finishedRef = useRef(finished)
-  briefRef.current = brief
-  finishedRef.current = finished
+  const started = onBrief || past.length > 0 || Boolean(brief.location || brief.description)
+  const missing = stillMissing(brief)
+  const ready = started && !missing.length && !steps.some((_, index) => Object.keys(checkStep(brief, index)).length)
+
+  // The assistant reads and changes the same live state as the page.
+  const live = useRef({ brief, started })
+  live.current = { brief, started }
+  const written = useRef('') // the description we wrote from the sketch
 
   useEffect(() => {
+    // Actions can follow each other before the page redraws, so keep the newest brief at hand.
+    const put = (next: Brief) => { live.current = { brief: next, started: true }; setBrief(next) }
+    const needed = (now: Brief) => {
+      const list = stillMissing(now)
+      return list.length ? { brief_still_needs: list } : { brief_finished: true }
+    }
+    const { getHouseSketch, createHouse, ...rest } = assistantSketch
     window.AgenticBuildPage = {
-      ...assistantSketch,
-      getProjectBrief: () => {
-        // The visitor's name, email and phone number never leave the form.
-        const { name, email, phone, ...project } = briefRef.current
-        return {
-          status: finishedRef.current ? 'ready_for_review' : 'in_progress',
-          project: { ...project, services: [...project.services] },
+      ...rest,
+      getProject: () => {
+        const { brief: now, started: begun } = live.current
+        if (!begun) return { ok: true, brief: 'empty', sketch: 'none yet', next: 'Ask what house they want, then use create_house.' }
+        // The visitor's name, email and phone number never leave the page.
+        const { name, email, phone, ...project } = now
+        return { ok: true, brief: project satisfies Project, ...needed(now), sketch: getHouseSketch() }
+      },
+      createHouse: ({ location, ...request }) => {
+        const result = createHouse(request)
+        if (!result.ok) return result
+        const { brief: now } = live.current
+        const sentence = String(result.summary)
+        const own = now.description && now.description !== written.current
+        written.current = own ? written.current : sentence
+        const next = {
+          ...now, projectType: now.projectType || 'Residential building',
+          location: location?.trim() || now.location, description: own ? now.description : sentence,
         }
+        put(next)
+        return { ...result, ...needed(next) }
+      },
+      updateBrief: update => {
+        const next = applyUpdate(live.current.brief, update)
+        if ('reason' in next) return { ok: false, ...next }
+        put(next)
+        return { ok: true, ...needed(next) }
       },
     }
     return () => { delete window.AgenticBuildPage }
   }, [])
 
-  useEffect(() => saveDraft(brief, step, finished), [brief, step, finished])
+  useEffect(() => saveDraft(brief, step, ready), [brief, step, ready])
 
   // After a step changes, move to its heading so keyboard and phone users land there.
   useEffect(() => {
@@ -83,7 +123,7 @@ function App() {
     moveFocus.current = false
     headingRef.current?.focus({ preventScroll: true })
     document.getElementById('brief')?.scrollIntoView({ block: 'start' })
-  }, [step, finished])
+  }, [step, filling])
 
   // Take the visitor to the first answer that needs attention.
   useEffect(() => {
@@ -106,7 +146,7 @@ function App() {
   const goTo = (target: number) => {
     moveFocus.current = true
     setErrors({})
-    setFinished(false)
+    setFilling(true)
     setStep(target)
   }
 
@@ -123,44 +163,49 @@ function App() {
     }
     moveFocus.current = true
     setErrors({})
-    setFinished(true)
+    setFilling(false)
   }
 
-  const started = past.length > 0 || onBrief || Boolean(brief.projectType || brief.location || brief.description)
   useEffect(() => saveShareSummary(brief, plan, plot, started), [brief, plan, plot, started])
   useEffect(() => { loadSiteLinks().then(links => setFinanceUrl(links?.finance ?? '')) }, [])
 
-  // Keep the description we wrote from the sketch up to date, until the visitor edits it.
+  // Keep the part we wrote from the sketch up to date. The visitor's own words are never replaced.
   const sentence = planSentence(plan, plot)
-  const written = useRef(sentence)
+  const previousSentence = useRef(sentence)
   useEffect(() => {
-    const before = written.current
-    written.current = sentence
-    if (onBrief && before !== sentence) {
-      setBrief(previous => previous.description === before ? { ...previous, description: sentence } : previous)
-    }
+    const before = previousSentence.current
+    previousSentence.current = sentence
+    if (!onBrief || before === sentence) return
+    setBrief(old => old.description.startsWith(before) ? { ...old, description: sentence + old.description.slice(before.length) } : old)
   }, [sentence, onBrief])
 
-  // The visitor decides when the sketch joins the brief. Their own words are never replaced.
-  const useSketchOnBrief = () => {
-    if (!onBrief) {
-      sketch.putOnBrief(true)
-      setBrief(previous => ({
-        ...previous,
-        projectType: previous.projectType || 'Residential building',
-        description: previous.description.trim() ? previous.description : sentence,
-      }))
-    }
-    moveFocus.current = false
-    headingRef.current?.focus({ preventScroll: true })
-    document.getElementById('brief')?.scrollIntoView({ block: 'start' })
+  // On a phone the house sits above the chat, so bring a new one into view.
+  useEffect(() => {
+    if (built) document.querySelector('.house-card')?.scrollIntoView({ block: 'nearest' })
+  }, [built])
+
+  // The way in without AI: a ready-made house to change by hand.
+  const startByHand = () => {
+    window.AgenticBuildPage?.createHouse({ bedrooms: 3, floors: 1 })
+    openTools()
+  }
+  const openTools = () => {
+    setEditing(true)
+    requestAnimationFrame(() => document.getElementById('sketch')?.scrollIntoView({ block: 'start' }))
+  }
+  const closeTools = () => {
+    setEditing(false)
+    document.getElementById('assistant')?.scrollIntoView({ block: 'start' })
   }
 
   const startAgain = () => {
-    if (!window.confirm('Clear this brief and start again?')) return
+    if (!window.confirm('Clear this house and brief, and start again?')) return
     setBrief(emptyBrief)
-    sketch.putOnBrief(false)
-    goTo(0)
+    sketch.reset()
+    setEditing(false)
+    setFilling(false)
+    setStep(0)
+    openChat()
   }
 
   const copyBrief = async () => {
@@ -185,76 +230,89 @@ function App() {
 
   return (
     <>
-      <a className="skip" href="#sketch">Skip to the house sketch</a>
+      <a className="skip" href="#assistant">Skip to the assistant</a>
       <header className="top wrap">
         <a className="wordmark" href="#top">AgenticBuild</a>
-        <nav aria-label="Main">
-          <a href="#assistant">Assistant</a>
-          <a href="#brief">Your brief</a>
-          <a href="#who">Who does what</a>
-        </nav>
       </header>
 
       <main id="top">
-        <section className="intro wrap">
-          <h1>See your house before you build it</h1>
-          <p>Add rooms, move walls and pick a look you love. Then show it to an architect.</p>
+        <section className="hero">
+          <div className="wrap">
+            <h1>See your house before you build it</h1>
+            <p>Say what you want. AI draws it, then writes the brief for your architect.</p>
+            <button type="button" className="button button-big" onClick={() => openChat()}>{started ? 'Back to my house' : 'Describe your house'}</button>
+          </div>
+          <div className="hero-house"><HouseView plan={example} plot="50x100" selected={null} play={0} show /></div>
         </section>
-
-        <Studio onUse={useSketchOnBrief} />
-
 
         <section className="assistant" id="assistant" aria-labelledby="assistant-heading">
           <div className="wrap">
-            <div className="assistant-intro">
-              <h2 id="assistant-heading">Just say what you want</h2>
-              <p>Describe the house you’d like and the assistant changes the sketch for you. You can undo anything it does. It can’t see your contact details or contact anyone.</p>
-              <p id="assistant-status" role="status">Loading the assistant. You can keep working on your sketch.</p>
-            </div>
-            <div className="questions" aria-label="Questions to try">
-              {questions.map(question => <button type="button" key={question} onClick={() => askAssistant(question)}>{question}</button>)}
-            </div>
+            <div className="assistant-top"><h2 id="assistant-heading">{ready ? 'Your house is ready to show' : started ? 'Your house so far' : 'What kind of house do you want?'}</h2>
+              {started && <a className={ready ? 'button' : 'button button-quiet'} href="#brief">See the brief</a>}</div>
+            <p id="assistant-status" role="status">Loading the assistant…</p>
             <div id="agent-app">
-              <div data-ns-slot="header"></div>
-              <div className="assistant-panels">
-                <div data-ns-slot="chat"></div>
-                <div className="assistant-side">
-                  <SketchBesideChat />
+              <div className={started ? 'assistant-panels has-house' : 'assistant-panels'}>
+                <div className="chat-side">
                   <div data-ns-slot="settings"></div>
-                  <div data-ns-slot="agents"></div>
+                  <div data-ns-slot="chat"></div>
                 </div>
+                {started ? <HouseCard onEdit={openTools} /> : (
+                  <div className="house-empty">
+                    <p>Your house will appear here. Try one of these:</p>
+                    <div className="questions">
+                      {ideas.map(idea => <button type="button" key={idea} onClick={() => openChat(idea)}>{idea}</button>)}
+                    </div>
+                    <button type="button" className="link" onClick={startByHand}>Start without AI</button>
+                  </div>
+                )}
               </div>
+              {started && (
+                <div className="questions" role="group" aria-label="Things to ask">
+                  {changes.map(change => <button type="button" key={change} onClick={() => openChat(change)}>{change}</button>)}
+                </div>
+              )}
+              <details className="behind">
+                <summary>How the assistant works</summary>
+                <p>Your messages, house and project details go to the AI provider you connect. The assistant can’t see your contact details, and it can’t contact anyone.</p>
+                <div data-ns-slot="header"></div>
+                <div data-ns-slot="agents"></div>
+              </details>
             </div>
-            <p className="assistant-note">Your messages, sketch and project details go to the AI provider you connect.</p>
           </div>
         </section>
 
-        <section className="share" id="share" aria-labelledby="share-heading">
-          <div className="wrap">
-            <h2 id="share-heading">Use your house on other websites</h2>
-            <p>An assistant on another website can ask to see your house. A window opens here on AgenticBuild, and you tick what to share or say no. Your name, email and phone number are never included.</p>
-            {financeUrl && <a className="button button-quiet" href={financeUrl} target="_blank" rel="noopener">Try it on our finance demo</a>}
-          </div>
-        </section>
+        {editing && <Studio onDone={closeTools} />}
 
-        <section className="brief-band" id="brief" aria-label="Your project brief">
-          <div className="wrap brief-intro">
-            <h2>Turn it into a one-page brief</h2>
-            <p>Answer four short sets of questions, then print the page or send it to an architect, engineer or builder.</p>
-          </div>
+        {started && <section className="brief-band" id="brief" aria-label="Your project brief">
           <div className="workspace wrap">
           <div className="form-side">
-            {finished ? (
+            {!filling ? (
               <div className="done">
-                {heading('Your brief is ready')}
-                <p>Nothing has been sent to anyone. Take the brief with you, or ask the assistant to check it for gaps.</p>
-                <div className="actions">
-                  <button type="button" className="button" onClick={() => window.print()}>Print or save as PDF</button>
-                  <button type="button" className="button button-quiet" onClick={copyBrief}>Copy as text</button>
-                  <a className="button button-quiet" href="#assistant">Ask the assistant</a>
-                </div>
-                <p className="copied" role="status">{copied}</p>
-                <button type="button" className="link" onClick={startAgain}>Start a new brief</button>
+                {ready ? <>
+                  {heading('Your brief is ready')}
+                  <p>Print it or send it to an architect. Nothing has been sent to anyone.</p>
+                  <div className="actions">
+                    <button type="button" className="button" onClick={() => window.print()}>Print or save as PDF</button>
+                    <button type="button" className="button button-quiet" onClick={copyBrief}>Copy as text</button>
+                  </div>
+                  <p className="copied" role="status">{copied}</p>
+                  {financeUrl && (
+                    <div className="next-site">
+                      <h3>Next, see what a loan would cost</h3>
+                      <p>Kobo & Key is a separate demo finance site. Its assistant can ask to see this house, and you choose what to share.</p>
+                      <a className="button" href={financeUrl} target="_blank" rel="noopener">Explore financing</a>
+                    </div>
+                  )}
+                </> : <>
+                  {heading('Almost a brief')}
+                  <p>Tell the assistant these, or fill them in yourself:</p>
+                  <ul className="gaps">{missing.map(gap => <li key={gap}>{gapNames[gap.split(/[ :]/)[0]]}</li>)}</ul>
+                  <div className="actions">
+                    <button type="button" className="button" onClick={() => openChat()}>Tell the assistant</button>
+                    <button type="button" className="button button-quiet" onClick={() => goTo(Math.max(0, steps.findIndex((_, index) => Object.keys(checkStep(brief, index)).length)))}>Fill in myself</button>
+                  </div>
+                </>}
+                <button type="button" className="link" onClick={startAgain}>Start again</button>
               </div>
             ) : (
               <form ref={formRef} onSubmit={submitStep} noValidate>
@@ -330,28 +388,7 @@ function App() {
           </div>
           <BriefSheet brief={brief} onEdit={goTo} />
           </div>
-        </section>
-
-        <section className="who wrap" id="who">
-          <h2>Who does what on a building project</h2>
-          <p>Listed in the order a new building usually needs them. Smaller jobs may not need everyone.</p>
-          <ul>
-            {services.map(service => {
-              const added = brief.services.includes(service.name)
-              return (
-                <li key={service.name}>
-                  <h3>{service.name}</h3>
-                  <p>{service.does}</p>
-                  <p className="when">{service.when}</p>
-                  <button type="button" className={added ? 'add added' : 'add'} aria-pressed={added} onClick={() => update('services', toggleService(brief.services, service.name))}>
-                    {added ? <><Check size={16} strokeWidth={3} aria-hidden /> In your brief</> : 'Add to brief'}
-                    <span className="sr-only">: {service.name}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
+        </section>}
       </main>
 
       <footer className="wrap">
