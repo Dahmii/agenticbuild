@@ -26,17 +26,15 @@ async function startAssistant() {
       && !booted.engine.publisherFundedLLM
       && (!booted.engine.byokKey || booted.engine.byokKey === "demo")
 
-    // Until an AI provider is connected, its settings come first.
+    // The page asks for an AI provider only when the visitor sends something.
     document.querySelector("#agent-app")?.toggleAttribute("data-needs-key", needsKey)
-    if (status) {
-      status.textContent = needsKey
-        ? "First, connect an AI provider below. Then describe your house."
-        : "Say it in your own words. You can undo anything the assistant does."
-    }
+    document.querySelector("#agent-app .ns-input")?.setAttribute("placeholder", "Describe your house")
+    document.querySelector("#agent-app .ns-settings")?.setAttribute("open", "")
+    window.dispatchEvent(new Event("agenticbuild:assistant"))
   } catch (error) {
     console.error("AgenticBuild assistant startup failed.", error)
     if (status) {
-      status.textContent = "The assistant could not load. You can still start without AI."
+      status.textContent = "The assistant could not load. Reload the page to try again."
     }
   }
 }

@@ -5,10 +5,9 @@ import type { Scene } from './scene'
 
 type Props = {
   plan: Plan; plot: PlotId; selected: string | null
-  play?: number // draws the plan, then raises it, on load and whenever this number changes
 }
 
-export function HouseView({ plan, plot, selected, play }: Props) {
+export function HouseView({ plan, plot, selected }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const scene = useRef<Scene | null>(null)
   const latest = useRef({ plan, plot, selected })
@@ -24,30 +23,22 @@ export function HouseView({ plan, plot, selected, play }: Props) {
       const now = latest.current
       scene.current = createScene(host.current, id => sketch.select(id))
       scene.current.show(now.plan, now.plot, now.selected)
-      if (play === undefined) return scene.current.raise(1.6)
-      scene.current.setHeight(1.6)
-      scene.current.play()
+      scene.current.raise(1.6)
     }).catch(() => setProblem(true))
     return () => { gone = true; scene.current?.dispose(); scene.current = null }
   }, [])
 
   useEffect(() => scene.current?.show(plan, plot, selected), [plan, plot, selected])
 
-  const played = useRef(play)
-  useEffect(() => {
-    if (played.current !== play) scene.current?.play()
-    played.current = play
-  }, [play])
-
   return (
     <div className="house">
       <div className="house-canvas" ref={host} role="img" aria-label="3D view of the sketch. The floor plan shows the same rooms and sizes." />
       {problem && <p className="house-problem">3D isn’t available in this browser. The floor plan still works.</p>}
-      {play === undefined && <label className="raise">
+      <label className="raise">
         <span>Wall height</span>
         <input type="range" min={0.2} max={3} step={0.1} value={height} aria-valuetext={`${height.toFixed(1)} metres`} onChange={event => { const value = Number(event.target.value); setHeight(value); scene.current?.setHeight(value) }} />
         <output>{height.toFixed(1)} m</output>
-      </label>}
+      </label>
     </div>
   )
 }

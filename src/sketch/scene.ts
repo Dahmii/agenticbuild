@@ -2,12 +2,14 @@
 import {
   AmbientLight, BoxGeometry, BufferGeometry, CanvasTexture, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group,
   HemisphereLight, LineBasicMaterial, LineLoop, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera,
-  PlaneGeometry, Raycaster, RepeatWrapping, SRGBColorSpace, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer, Color, Plane, ShadowMaterial, Spherical,
+  PlaneGeometry, Raycaster, RepeatWrapping, SRGBColorSpace, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer, Color, Plane, ShadowMaterial,
 } from 'three'
 import type { Material, Object3D } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { OUTER, RAIL_HEIGHT, SLAB, STOREY, WALL_HEIGHT, draw, floorsOf, near, plots } from './plan'
 import type { Kind, Plan, PlotId, Rect, Wall } from './plan'
+import { createBuildingSite } from './building-site'
+import type { BuildingSite } from './building-site'
 import { colours, floorOf, floors } from './taste'
 import type { ColourId, FloorId } from './taste'
 
@@ -24,7 +26,8 @@ export type Scene = {
   show: (plan: Plan, plot: PlotId, selected: string | null) => void
   setHeight: (height: number) => void
   raise: (height: number) => void
-  play: () => void
+  construct: () => void // the building site, until reveal
+  reveal: (wait: number, done: () => void) => void // the real house goes up in courses
   pose: (view: View) => void
   // Between places in the house, measured from its middle at a height, and pixels on the canvas.
   project: (x: number, z: number, y: number) => [number, number]
@@ -72,6 +75,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   const renderer = new WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
+  renderer.localClippingEnabled = true
   renderer.shadowMap.type = PCFShadowMap
   host.append(renderer.domElement)
 
@@ -80,14 +84,14 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   camera.position.set(13, 21, 23)
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.maxPolarAngle = Math.PI / 2.15
-  controls.minDistance = 9
-  controls.maxDistance = 60
+  controls.minDistance = 5
+  controls.maxDistance = 120
   controls.enablePan = false
   controls.enableZoom = false // so scrolling the page never gets stuck here
   renderer.domElement.style.touchAction = 'pan-y'
 
-  scene.add(new AmbientLight(0xffffff, 0.7), new HemisphereLight(0xdcecff, 0x24384a, 1.1))
-  const sun = new DirectionalLight(0xfff0d2, 2.4)
+  scene.add(new AmbientLight(0xffffff, 0.55), new HemisphereLight(0xffffff, 0xc9d2da, 1.15))
+  const sun = new DirectionalLight(0xfff4e2, 2.1)
   sun.position.set(-12, 20, 9)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -106,21 +110,21 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   const ink = new LineBasicMaterial({ color: 0x2a3c4b })
   const soft = new MeshLambertMaterial({ color: 0xe9eef2 })
   const wood = new MeshLambertMaterial({ color: 0x7d5a3c })
-  const ground = new MeshLambertMaterial({ color: 0x27404a })
+  const ground = new MeshLambertMaterial({ color: 0xcfdcc8 })
   const boundary = new LineBasicMaterial({ color: 0x8aa0b0, transparent: true })
-  const highlight = new MeshBasicMaterial({ color: 0x24508f })
-  const shade = new ShadowMaterial({ opacity: 0.45 })
+  const highlight = new MeshBasicMaterial({ color: 0xcfe0ff })
+  const shade = new ShadowMaterial({ opacity: 0.16 })
   const keep = new Set<Material>([shade, highlight, slab, cutWall, glass, ink, soft, wood, ground, boundary, chosenFloor, ...Object.values(paint), ...Object.values(flooring)])
 
   // In the flat drawing every surface is the colour of the paper, except wall tops and windows.
-  const paper = new Color(0x0f1a24)
-  const drawing = new Map([[cutWall, new Color(0xe3ebf0)], [glass, new Color(0x93c0ff)]])
+  const paper = new Color(0xf5f6f8)
+  const drawing = new Map([[cutWall, new Color(0x22272d)], [glass, new Color(0x9fc4ff)]])
   const surfaces = [...keep].filter(material => material instanceof MeshLambertMaterial).map(material => {
     material.polygonOffset = true // keeps the lines in front of the surfaces they edge
     material.polygonOffsetFactor = material.polygonOffsetUnits = 1
     return { material, colour: material.color.clone(), flat: drawing.get(material) ?? paper }
   })
-  const [chalk, pen] = [new Color(0x8aa0b0), new Color(0x2a3c4b)]
+  const [chalk, pen] = [new Color(0x7b8690), new Color(0x2a3c4b)]
   const sweep = new Plane(new Vector3(-1, 0, 0), 0)
 
   let model = new Group()
@@ -130,6 +134,11 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   let queued = 0
   let raising = 0
   let rise = 1
+  let site: BuildingSite | null = null
+  let worked = 0 // seconds the building site has been running
+  let zoom = 1
+  let hiding = false // the house waits until its walls go up
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   let posed = false // the opening page sets the camera itself
 
   const render = () => { queued = 0; renderer.render(scene, camera) }
@@ -222,6 +231,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     addPlot(house, plan, plot)
     house.position.set(-plan.w / 2, 0, -plan.d / 2)
     house.scale.y = rise
+    house.visible = !hiding
     scene.remove(model)
     clear(model)
     model = house
@@ -358,6 +368,14 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     group.add(land, new LineLoop(edge, boundary))
   }
 
+  // Steps the camera back while the crane is there.
+  const place = () => {
+    const away = camera.position.clone().sub(controls.target).setLength((fitted || 40) * zoom)
+    controls.target.y = (shown?.plan.level ?? 0) * 2.2 + (zoom - 1) * 6.5
+    camera.position.copy(controls.target).add(away)
+    camera.lookAt(controls.target)
+  }
+
   // Keep the house the same size on screen whatever the shape of the panel.
   let fitted = 0
   const fit = () => {
@@ -370,7 +388,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       const span = Math.hypot(shown.plan.w, shown.plan.d) * 1.75 + shown.plan.level * 5
       controls.target.y = shown.plan.level * 2.2
       const distance = span / Math.min(1, camera.aspect * 0.92)
-      if (Math.abs(distance - fitted) > 0.5) { fitted = distance; camera.position.sub(controls.target).setLength(distance).add(controls.target) }
+      if (Math.abs(distance - fitted) > 0.5) { fitted = distance; place() }
     }
     if (!posed) controls.update()
     ask()
@@ -388,7 +406,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     // On the opening page a chosen room is filled in on the plan and edged in 3D.
     if (bare) { highlight.visible = up < 0.02; chosenFloor.visible = !highlight.visible }
     boundary.opacity = up
-    shade.opacity = 0.45 * up
+    shade.opacity = 0.16 * up
     const edge = Math.hypot(shown?.plan.w ?? 12, shown?.plan.d ?? 12) / 2 + 1
     sweep.constant = -edge + drawn * edge * 2
     renderer.clippingPlanes = drawn < 1 ? [sweep] : []
@@ -438,23 +456,63 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       }
       raising = requestAnimationFrame(step)
     },
-    // Draws the plan from above, then turns it and raises the walls.
-    play() {
+    construct() {
       cancelAnimationFrame(raising)
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      const end = new Spherical().setFromVector3(new Vector3(13, 21, 23))
+      hiding = true
+      model.visible = false
+      site ??= createBuildingSite()
+      scene.add(site.group)
+      zoom = 1.55
+      place()
       let last = 0
-      let played = 0
-      controls.enabled = false
+      worked = 0
       const step = (time: number) => {
-        // A slow computer plays it slower instead of skipping to the end.
-        played += last ? Math.min(time - last, 60) : 0
+        worked += last ? Math.min((time - last) / 1000, 0.06) : 0
         last = time
-        const t = Math.min(Math.max((played - 1800) / 1900, 0), 1)
-        const up = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
-        pose({ drawn: Math.min(played / 1500, 1), up, ...controls.target, distance: fitted || 40, phi: end.phi * up, theta: end.theta * up })
+        site?.step(worked, 0)
+        render()
+        if (!still) raising = requestAnimationFrame(step)
+      }
+      raising = requestAnimationFrame(step)
+    },
+    reveal(wait, done) {
+      cancelAnimationFrame(raising)
+      const lift = new Plane(new Vector3(0, -1, 0), 0)
+      const clipped = [...keep].filter(material => material !== shade)
+      const top = (shown?.plan.level ? STOREY : 0) + height + 0.1
+      const finish = () => {
+        clipped.forEach(material => { material.clippingPlanes = null })
+        if (site) { scene.remove(site.group); site.dispose(); site = null }
+        hiding = false
+        model.visible = true
+        zoom = 1
+        place()
+        ask()
+        done()
+      }
+      if (still) { finish(); return }
+      let last = 0
+      let gone = 0
+      const step = (time: number) => {
+        const passed = last ? Math.min((time - last) / 1000, 0.06) : 0
+        last = time
+        worked += passed
+        if (worked >= wait) gone += passed / 4.4
+        const t = Math.min(gone, 1)
+        if (t > 0) {
+          // One course of blocks at a time, as a builder would.
+          hiding = false
+          model.visible = true
+          lift.constant = Math.ceil((Math.min(Math.max((t - 0.08) / 0.52, 0), 1) * top) / 0.225) * 0.225 + 0.03
+          clipped.forEach(material => { material.clippingPlanes = [lift] })
+          const near = Math.min(Math.max((t - 0.68) / 0.32, 0), 1) // step in once the crane has gone
+          zoom = 1.55 - 0.55 * (near * near * (3 - 2 * near))
+          place()
+        }
+        site?.step(worked, t)
+        render()
         if (t < 1) raising = requestAnimationFrame(step)
-        else { controls.enabled = true; controls.update() }
+        else finish()
       }
       raising = requestAnimationFrame(step)
     },
@@ -475,6 +533,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       return [(point.x + 1) / 2 * host.clientWidth, (1 - point.y) / 2 * host.clientHeight]
     },
     dispose() {
+      site?.dispose()
       cancelAnimationFrame(queued)
       cancelAnimationFrame(raising)
       watch.disconnect()

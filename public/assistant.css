@@ -1,79 +1,64 @@
 /* Styles the official chat runtime from the outside. The files in runtime/ are unchanged. */
-.assistant { background: #14212d; padding-block: 3rem; }
-.assistant-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
-#assistant-status { margin-top: 0.75rem; color: #a9bac7; font-size: 1.125rem; }
-
-.questions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.5rem 0; }
-.questions button { min-height: 2.75rem; padding: 0.375rem 1rem; background: #223546; color: #eef3f6; border: 0; border-radius: 4px; font-weight: 600; text-align: left; }
-.questions button:hover { background: #31475a; }
-
 #agent-app, #agent-app button, #agent-app input, #agent-app select { font-family: var(--face); }
 #agent-app {
   --ns-font: inherit;
-  --ns-bg: #182633;
-  --ns-fg: #eef3f6;
-  --ns-primary: #1c4f9c;
-  --ns-accent: #93c0ff;
-  --ns-border: #31475a;
-  --ns-panelbg: #182633;
-  --ns-msgbg: #223546;
-  --ns-muted: #a9bac7;
-  --ns-radius: 4px;
-  --ns-user-bg: #2b67c7;
+  --ns-bg: transparent;
+  --ns-fg: #16191d;
+  --ns-primary: #1257d6;
+  --ns-accent: #1257d6;
+  --ns-border: #dde1e6;
+  --ns-panelbg: #fff;
+  --ns-msgbg: transparent;
+  --ns-muted: #59636d;
+  --ns-radius: 0.75rem;
+  color: #16191d;
 }
-.assistant-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
-/* The settings sit under the chat, except when a provider still has to be connected. */
-.chat-side { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
-.chat-side > [data-ns-slot='settings'] { order: 1; }
-[data-needs-key] .chat-side > [data-ns-slot='settings'] { order: 0; }
-.behind { margin-top: 1rem; color: #a9bac7; }
-.behind > summary { padding-block: 0.625rem; cursor: pointer; }
-.behind > p { margin-bottom: 1rem; max-width: 42em; }
+#agent-app.ns-composed-app { display: block; height: auto; min-height: 0; background: none; }
+#agent-app.ns-composed-app [data-ns-slot='chat'] { height: auto; }
+#agent-app.ns-composed-app [data-ns-slot='chat'] > .ns-chat { min-height: 0; }
 
-#agent-app .ns-header { border-bottom: 0; padding: 0; flex-wrap: wrap; }
-#agent-app .ns-title { font: 700 condensed 1.25rem/1.2 var(--face); }
-#agent-app .ns-llmbadge { border-radius: 4px; font-size: 0.875rem; font-weight: 600; }
-#agent-app .ns-devtoggle { min-height: 2.25rem; font-size: 0.875rem; border-radius: 4px; }
+/* The chat is one box to type in, with the latest reply above it. */
+#agent-app .ns-chat { display: flex; flex-direction: column; height: auto; border: 0; background: none; overflow: visible; }
+#agent-app .ns-msgs { flex: none; max-height: 30vh; padding: 0; overflow: auto; text-align: center; }
+#agent-app .ns-msgs > :not(:last-child), #agent-app .ns-msgs > .ns-msg:first-child { display: none; }
+#agent-app .ns-msg { max-width: 100%; align-self: center; margin-bottom: 0.75rem; padding: 0; background: none; color: #16191d; line-height: 1.45; overflow-wrap: break-word; }
+#agent-app .ns-msg.user { color: #59636d; }
+#agent-app .ns-msg :is(ul, ol) { display: inline-block; margin: 0.375rem 0; padding-left: 1.375rem; list-style: revert; text-align: left; }
+#agent-app .ns-action-status { display: none; }
+#agent-app .ns-inputbar { gap: 0; padding: 0.375rem; border: 0; border-radius: 99px; background: #fff; box-shadow: inset 0 0 0 1px #8a949e; }
+#agent-app .ns-inputbar:focus-within { box-shadow: inset 0 0 0 2px #1257d6; }
+#agent-app .ns-inputbar input { min-width: 0; min-height: 3rem; padding-inline: 1.25rem; border: 0; outline: 0; background: none; color: #16191d; font-size: 1.125rem; }
+#agent-app .ns-inputbar .ns-send { min-height: 3rem; padding-inline: 1.5rem; border: 0; border-radius: 99px; background: #1257d6; color: #fff; font-size: 1.0625rem; font-weight: 600; }
+#agent-app .ns-inputbar .ns-send:hover { background: #0d46b0; }
+#agent-app #ns-newchat { display: none; }
+[data-screen='describe'] #agent-app .ns-inputbar input { min-height: 3.75rem; font-size: 1.25rem; }
+[data-screen='describe'] #agent-app .ns-inputbar .ns-send { min-height: 3.75rem; padding-inline: 2rem; }
 
-#agent-app.ns-composed-app [data-ns-slot='chat'] { height: clamp(24rem, calc(100vh - 15rem), 42rem); }
-#agent-app .ns-chat { border-radius: 4px; border-color: #6d859a; }
-#agent-app .ns-msgs { padding: 1.25rem; gap: 0.875rem; }
-#agent-app .ns-msg { padding: 0.75rem 1rem; line-height: 1.5; overflow-wrap: break-word; }
-#agent-app .ns-msg ul { list-style: disc; }
-#agent-app .ns-msg ol { list-style: decimal; }
-#agent-app .ns-msg :is(ul, ol) { margin: 0.375rem 0; padding-left: 1.375rem; }
-#agent-app .ns-inputbar { padding: 0.75rem; }
-#agent-app .ns-inputbar input { background: #0f1a24; color: #eef3f6; min-height: 3rem; padding-inline: 0.875rem; font-size: 1.0625rem; border-color: #6d859a; border-radius: 4px; }
-#agent-app .ns-inputbar button { min-height: 3rem; border-radius: 4px; }
-#agent-app .ns-inputbar .ns-send { background: #ffc91f; color: #16222e; font-weight: 700; }
-
-#agent-app .ns-settings { border: 1px solid #31475a; border-radius: 4px; font-size: 0.9375rem; }
-#agent-app .ns-settings > summary { padding: 0.75rem 1rem; font-weight: 700; color: #eef3f6; }
-#agent-app .ns-settings-body { padding: 0.25rem 1rem 1rem; gap: 0.75rem; }
+#agent-app .ns-settings { border: 0; font-size: 1rem; }
+#agent-app .ns-settings > summary { display: none; }
+#agent-app .ns-settings-body { display: grid; gap: 0.75rem; padding: 0; }
 #agent-app .ns-settings-body input:not([type='checkbox'], [type='radio']),
-#agent-app .ns-settings-body select { width: 100%; min-height: 2.75rem; padding: 0.5rem 0.75rem; font-size: 1rem; border-color: #6d859a; border-radius: 4px; background: #182633; }
-#agent-app .ns-settings-body button { min-height: 2.75rem; padding: 0.375rem 0.875rem; font-weight: 600; border-radius: 4px; }
-#agent-app .ns-start-actions button { flex: 1 1 40%; background: #182633; color: #eef3f6; border: 1px solid #6d859a; }
-#agent-app .ns-start-actions button:first-child { flex-basis: 100%; background: #1c4f9c; color: #fff; border-color: #93c0ff; }
+#agent-app .ns-settings-body select { width: 100%; min-height: 3rem; padding: 0.5rem 1rem; font-size: 1rem; border: 1px solid #8a949e; border-radius: 0.75rem; background: #fff; }
+#agent-app .ns-settings-body button { min-height: 3rem; padding: 0.375rem 1.25rem; border-radius: 99px; font-size: 1rem; font-weight: 600; }
+#agent-app .ns-start-actions button { flex: 1 1 40%; background: #e8ebef; color: #16191d; border: 0; }
+#agent-app .ns-start-actions button:first-child { flex-basis: 100%; background: #1257d6; color: #fff; }
 #agent-app .ns-start-actions .ns-or { flex: 1 1 100%; text-align: center; }
-#agent-app .ns-key-help { background: #223546; border: 0; border-radius: 4px; padding: 0.875rem; }
-#agent-app .ns-key-providers { display: grid; grid-template-columns: 1fr 1fr; }
-#agent-app .ns-key-providers a { border-color: #6d859a; border-radius: 4px; }
-#agent-app .ns-hint, #agent-app .ns-key-providers small, #agent-app .ns-in-use { font-size: 0.875rem; line-height: 1.45; }
+/* A first-time visitor sees only what they need: a provider, a key and one button. */
+#agent-app[data-needs-key] .ns-in-use, #agent-app[data-needs-key] label:has(#ns-profile), #agent-app .ns-key-help > strong, #agent-app .ns-key-help > p { display: none; }
+#agent-app .ns-key-help > a { display: inline-block; margin-bottom: 0.625rem; }
+#agent-app .ns-key-help { padding: 0; border: 0; background: none; }
+#agent-app .ns-key-providers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+#agent-app .ns-key-providers a { padding: 0.625rem 1rem; border-color: #dde1e6; border-radius: 0.75rem; background: #f5f6f8; }
+#agent-app .ns-hint, #agent-app .ns-key-providers small, #agent-app .ns-in-use { font-size: 0.9375rem; line-height: 1.45; }
+#agent-app .ns-settings .warn, #agent-app .ns-hint.warn { color: #8a4b00; }
+#agent-app a { color: #1257d6; }
 
-#agent-app .ns-agents { border-radius: 4px; padding: 0.875rem 1rem; }
-#agent-app .ns-agents h3 { font-size: 0.9375rem; text-transform: none; letter-spacing: 0; color: #eef3f6; }
-#agent-app .ns-settings .warn, #agent-app .ns-hint.warn { color: #ffb978; }
-#agent-app .ns-anode { background: #223546; color: #eef3f6; border-radius: 4px; }
-#agent-app .ns-anode .ns-aname { font-size: 0.9375rem; }
-#agent-app .ns-anode .ns-arole { font-size: 0.875rem; }
+.behind { margin-top: 0.5rem; color: #59636d; }
+.behind > summary { padding-block: 0.625rem; cursor: pointer; }
+#agent-app .ns-header { flex-wrap: wrap; padding: 0; border: 0; }
+#agent-app .ns-title { font-size: 1.0625rem; font-weight: 600; }
+#agent-app .ns-llmbadge, #agent-app .ns-devtoggle { min-height: 2.25rem; border-radius: 99px; font-size: 0.875rem; }
+#agent-app .ns-agents { margin-top: 0.75rem; padding: 0; border: 0; background: none; }
+#agent-app .ns-agents h3 { color: #16191d; font-size: 1rem; letter-spacing: 0; text-transform: none; }
+#agent-app .ns-anode { border-radius: 0.75rem; background: #f5f6f8; color: #16191d; }
 #agent-app .ns-dev { max-height: 36rem; }
-
-#agent-app a { color: #93c0ff; }
-
-@media (max-width: 900px) {
-  .assistant { padding-block: 3rem; }
-  .assistant-panels { grid-template-columns: minmax(0, 1fr); }
-  .has-house .house-card { order: -1; }
-  #agent-app.ns-composed-app [data-ns-slot='chat'] { height: 28rem; }
-}

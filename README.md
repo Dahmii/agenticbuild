@@ -11,7 +11,7 @@ The current application lets a visitor create a construction project brief cover
 - Estimated budget and intended timeline
 - Contact details (optional), shown only on the visitor's own copy of the brief
 
-The visitor describes a house in the chat. The assistant draws it with `website_create_house`, asks for the missing details and fills in the brief with `website_update_brief`. `website_get_project` reads both. They use the same live state as the page, and reading deliberately excludes the visitor's name, email address and phone number.
+The visitor describes a house in the chat. The assistant draws it with `website_create_house`, the page asks for the missing details, and the assistant can also fill in the brief with `website_update_brief`. `website_get_project` reads both. They use the same live state as the page, and reading deliberately excludes the visitor's name, email address and phone number.
 
 The assistant cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
 
@@ -31,7 +31,7 @@ Two-floor houses share their outside walls, and the stairs stay lined up when wa
 
 ## Interface
 
-The page has three steps: describe the house, see it beside the chat, then the brief. The drawing tools open with "Edit by hand". The opening is `src/Hero.tsx`: scrolling brings in an example house, using `pose` in `src/sketch/scene.ts`. Visitors can move its walls, pick rooms, change wall colours and turn it in 3D, then keep it as their own. With reduced motion, scrolling doesn't animate it. The brief can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
+The site shows one screen at a time (`src/App.tsx`): home, describe, building, a few questions, and the result. While the assistant works, `src/sketch/building-site.ts` shows a crane and blocks, then the real house goes up. Without a connected AI, `src/guess.ts` picks the closest starter house from the visitor's words. The drawing tools open with "Edit by hand". The example on the home screen is in `src/Hero.tsx`. The brief can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefCard.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
 
 ## Agentic Web integration
 

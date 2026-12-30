@@ -1,20 +1,20 @@
-:root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; background: #0f1a24; color: #eef3f6; }
+:root { color-scheme: light; font: 1rem/1.5 system-ui, sans-serif; background: #f5f6f8; color: #16191d; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-header { padding: 1rem 1.5rem; background: #182633; font-size: 1.125rem; }
+header { padding: 1rem 1.5rem; background: #fff; font-size: 1.125rem; }
 main { padding: 1.25rem 1.5rem 0; }
 h1 { margin: 0 0 0.5rem; font-size: 1.75rem; line-height: 1.15; }
-p { margin: 0 0 1.25rem; color: #c3d0da; }
+p { margin: 0 0 1.25rem; color: #59636d; }
 fieldset { margin: 0 0 1rem; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 0.5rem; font-weight: 600; }
-label { display: flex; gap: 0.875rem; padding: 0.5rem 1rem; background: #182633; cursor: pointer; }
-label + label { border-top: 1px solid #31475a; }
-label:hover { background: #223546; }
-label input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0.125rem 0 0; accent-color: #ffc91f; }
+label { display: flex; gap: 0.875rem; padding: 0.5rem 1rem; background: #fff; cursor: pointer; }
+label + label { border-top: 1px solid #dde1e6; }
+label:hover { background: #f0f3f7; }
+label input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0.125rem 0 0; accent-color: #1257d6; }
 label strong { display: block; }
-label span span { color: #c3d0da; white-space: pre-line; overflow-wrap: anywhere; }
-.buttons { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.75rem; margin-inline: -1.5rem; padding: 0.875rem 1.5rem; background: #0f1a24; border-top: 1px solid #31475a; }
-button { min-height: 3rem; padding: 0.5rem 1.5rem; border: 1px solid #ffc91f; border-radius: 4px; background: #ffc91f; color: #16222e; font: inherit; font-weight: 700; cursor: pointer; }
-button.quiet { background: none; border-color: #6d859a; color: #eef3f6; }
+label span span { color: #59636d; white-space: pre-line; overflow-wrap: anywhere; }
+.buttons { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.75rem; margin-inline: -1.5rem; padding: 0.875rem 1.5rem; background: #f5f6f8; border-top: 1px solid #dde1e6; }
+button { min-height: 3rem; padding: 0.5rem 1.5rem; border: 1px solid #1257d6; border-radius: 99px; background: #1257d6; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+button.quiet { background: none; border-color: #8a949e; color: #16191d; }
 button:disabled { opacity: 0.45; cursor: default; }
-:focus-visible { outline: 3px solid #93c0ff; outline-offset: 2px; }
+:focus-visible { outline: 3px solid #1257d6; outline-offset: 2px; }

@@ -100,7 +100,7 @@ export const sketch = {
   select: (selected: string | null) => set({ selected }),
   setUnit: (unit: Unit) => set({ unit }),
   reset() {
-    set({ ...load(), plan: newLayout(3, 1), onBrief: false, selected: null, past: [], future: [], change: null, placement: null })
+    set({ ...load(), plan: newLayout(3, 1), onBrief: false, selected: null, past: [], future: [], change: null, placement: null, built: state.built })
   },
 
 
