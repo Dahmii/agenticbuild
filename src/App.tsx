@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Check } from 'lucide-react'
 import { BriefSheet } from './BriefSheet'
+import { SketchBesideChat, Studio } from './sketch/Studio'
+import { planSentence } from './sketch/plan'
+import { assistantSketch, sketch, useSketch } from './sketch/store'
 import { Choice, FieldError, TextField } from './fields'
 import {
   NOT_SURE, briefAsText, budgets, checkStep, emptyBrief, loadDraft, projectTypes,
@@ -12,14 +15,14 @@ import type { Brief, FieldErrors, Project } from './brief'
 const steps = ['Basics', 'Scope', 'Budget and time', 'Contact']
 
 const questions = [
+  'Make the sitting room 1 metre wider.',
+  'Which rooms look too small?',
   'What is still missing from my brief?',
-  'Summarise my project for an architect.',
-  'What should I ask a quantity surveyor?',
 ]
 
 declare global {
   interface Window {
-    AgenticBuildPage?: {
+    AgenticBuildPage?: typeof assistantSketch & {
       getProjectBrief: () => {
         status: 'in_progress' | 'ready_for_review'
         project: Project
@@ -36,6 +39,7 @@ function askAssistant(question: string) {
 }
 
 function App() {
+  const { plan, plot, onBrief } = useSketch()
   const [draft] = useState(loadDraft)
   const [brief, setBrief] = useState<Brief>(draft.brief)
   const [step, setStep] = useState(draft.step)
@@ -55,6 +59,7 @@ function App() {
 
   useEffect(() => {
     window.AgenticBuildPage = {
+      ...assistantSketch,
       getProjectBrief: () => {
         // The visitor's name, email and phone number never leave the form.
         const { name, email, phone, ...project } = briefRef.current
@@ -118,9 +123,36 @@ function App() {
     setFinished(true)
   }
 
+  // Keep the description we wrote from the sketch up to date, until the visitor edits it.
+  const sentence = planSentence(plan, plot)
+  const written = useRef(sentence)
+  useEffect(() => {
+    const before = written.current
+    written.current = sentence
+    if (onBrief && before !== sentence) {
+      setBrief(previous => previous.description === before ? { ...previous, description: sentence } : previous)
+    }
+  }, [sentence, onBrief])
+
+  // The visitor decides when the sketch joins the brief. Their own words are never replaced.
+  const useSketchOnBrief = () => {
+    if (!onBrief) {
+      sketch.putOnBrief(true)
+      setBrief(previous => ({
+        ...previous,
+        projectType: previous.projectType || 'Residential building',
+        description: previous.description.trim() ? previous.description : sentence,
+      }))
+    }
+    moveFocus.current = false
+    headingRef.current?.focus({ preventScroll: true })
+    document.getElementById('brief')?.scrollIntoView({ block: 'start' })
+  }
+
   const startAgain = () => {
     if (!window.confirm('Clear this brief and start again?')) return
     setBrief(emptyBrief)
+    sketch.putOnBrief(false)
     goTo(0)
   }
 
@@ -142,26 +174,60 @@ function App() {
     'aria-describedby': errors[key] ? `${key}-error` : undefined,
   })
 
-  const heading = (title: string) => <h2 ref={headingRef} tabIndex={-1}>{title}</h2>
+  const heading = (title: string) => <h3 className="form-heading" ref={headingRef} tabIndex={-1}>{title}</h3>
 
   return (
     <>
-      <a className="skip" href="#brief">Skip to your brief</a>
+      <a className="skip" href="#sketch">Skip to the house sketch</a>
       <header className="top wrap">
         <a className="wordmark" href="#top">AgenticBuild</a>
         <nav aria-label="Main">
-          <a href="#assistant">Ask the assistant</a>
+          <a href="#assistant">Assistant</a>
+          <a href="#brief">Your brief</a>
           <a href="#who">Who does what</a>
         </nav>
       </header>
 
       <main id="top">
         <section className="intro wrap">
-          <h1>Get your building project on one page</h1>
-          <p>Answer four short sets of questions. You’ll have a clear brief to show an architect, engineer or builder, and an assistant that can tell you what’s missing.</p>
+          <h1>See your house before you build it</h1>
+          <p>Pick your bedrooms, drag the walls and turn it round in 3D. When it feels right, take the sketch to an architect.</p>
         </section>
 
-        <section className="workspace wrap" id="brief" aria-label="Your project brief">
+        <Studio onUse={useSketchOnBrief} />
+
+
+        <section className="assistant" id="assistant" aria-labelledby="assistant-heading">
+          <div className="wrap">
+            <div className="assistant-intro">
+              <h2 id="assistant-heading">Ask for a change</h2>
+              <p>The assistant can read your sketch and your brief, and move walls for you. You can undo anything it changes. It can’t see your contact details or contact anyone.</p>
+              <p id="assistant-status" role="status">Loading the assistant. You can keep working on your sketch.</p>
+            </div>
+            <div className="questions" aria-label="Questions to try">
+              {questions.map(question => <button type="button" key={question} onClick={() => askAssistant(question)}>{question}</button>)}
+            </div>
+            <div id="agent-app">
+              <div data-ns-slot="header"></div>
+              <div className="assistant-panels">
+                <div data-ns-slot="chat"></div>
+                <div className="assistant-side">
+                  <SketchBesideChat />
+                  <div data-ns-slot="settings"></div>
+                  <div data-ns-slot="agents"></div>
+                </div>
+              </div>
+            </div>
+            <p className="assistant-note">Your messages, sketch and project details go to the AI provider you connect.</p>
+          </div>
+        </section>
+
+        <section className="brief-band" id="brief" aria-label="Your project brief">
+          <div className="wrap brief-intro">
+            <h2>Turn it into a one-page brief</h2>
+            <p>Answer four short sets of questions, then print the page or send it to an architect, engineer or builder.</p>
+          </div>
+          <div className="workspace wrap">
           <div className="form-side">
             {finished ? (
               <div className="done">
@@ -248,29 +314,6 @@ function App() {
             )}
           </div>
           <BriefSheet brief={brief} onEdit={goTo} />
-        </section>
-
-        <section className="assistant" id="assistant" aria-labelledby="assistant-heading">
-          <div className="wrap">
-            <div className="assistant-intro">
-              <h2 id="assistant-heading">Ask about your project</h2>
-              <p>The assistant reads your brief as it stands now, so you can ask before you finish. It can’t see your contact details or contact anyone for you.</p>
-              <p id="assistant-status" role="status">Loading the assistant. You can keep filling in your brief.</p>
-            </div>
-            <div className="questions" aria-label="Questions to try">
-              {questions.map(question => <button type="button" key={question} onClick={() => askAssistant(question)}>{question}</button>)}
-            </div>
-            <div id="agent-app">
-              <div data-ns-slot="header"></div>
-              <div className="assistant-panels">
-                <div data-ns-slot="chat"></div>
-                <div className="assistant-side">
-                  <div data-ns-slot="settings"></div>
-                  <div data-ns-slot="agents"></div>
-                </div>
-              </div>
-            </div>
-            <p className="assistant-note">Your messages and project details go to the AI provider you connect.</p>
           </div>
         </section>
 
@@ -297,7 +340,7 @@ function App() {
       </main>
 
       <footer className="wrap">
-        <p>AgenticBuild is a prototype. It helps you prepare, and doesn’t replace a qualified architect, engineer or quantity surveyor.</p>
+        <p>AgenticBuild is a prototype. It helps you explore and prepare. It doesn’t replace a qualified architect, engineer or quantity surveyor, and its sketches aren’t building plans.</p>
       </footer>
     </>
   )

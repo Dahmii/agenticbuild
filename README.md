@@ -17,6 +17,16 @@ The assistant can summarise the project brief and identify details that are miss
 
 The project details are kept in this browser tab only (session storage), so they survive the reload that saving an AI key causes. Contact details are never stored and are cleared on reload. Nothing is saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
 
+## House sketch
+
+Visitors choose 1 to 4 bedrooms, drag walls on a floor plan and see the same house in 3D. The assistant can read the sketch and change room sizes, and every change can be undone.
+
+- `src/sketch/plan.ts`: starter layouts, wall limits, doors, windows, measurements and checks
+- `src/sketch/store.ts`: the shared sketch, undo, and what the assistant can do
+- `src/sketch/PlanView.tsx` and `scene.ts`: the floor plan and the 3D view (three.js, loaded after the plan)
+
+The sketch covers one floor. It is for discussion and is not a building plan. Block counts assume 3 m walls and 10 blocks per square metre, without waste, foundation or fence.
+
 ## Interface
 
 The form and the brief sit side by side. The brief fills in as the visitor answers, and can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
