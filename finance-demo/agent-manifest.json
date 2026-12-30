@@ -21,7 +21,7 @@
     "protocol": "nsdeploy-agent-mcp/v1", "network": "kobo_and_key", "front_man": "kobo_and_key_assistant",
     "available": false, "reason": "This is a static browser bundle; a public MCP facade is not implemented."
   },
-  "theme": { "primary": "#6a2f87" },
+  "theme": { "primary": "#0a7a4b" },
   "linking": {
     "protocol": "nsdeploy-link/v1",
     "exports": [{ "network": "kobo_and_key", "front_man": "kobo_and_key_assistant", "aliases": ["kobo_and_key", "kobo_and_key_assistant"], "url": "kobo_and_key" }],

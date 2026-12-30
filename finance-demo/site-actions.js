@@ -1,5 +1,5 @@
 // What this site's own assistant can do. Each action calls the functions the page uses.
-import { describePage, setPlan, setProject } from "./js/finance.js"
+import { describePage, setPlanForVisitor, setProject } from "./js/finance.js"
 
 const text = description => ({ type: "string", maxLength: 300, description })
 const number = (minimum, maximum, description) => ({ type: "number", minimum, maximum, description })
@@ -26,7 +26,7 @@ export function registerActions(actions) {
       },
       additionalProperties: false,
     },
-    execute: args => setPlan(args),
+    execute: args => setPlanForVisitor(args),
   })
   actions.register({
     name: "show_project",

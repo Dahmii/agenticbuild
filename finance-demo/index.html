@@ -3,60 +3,113 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kobo &amp; Key: plan the cost of your build (demo)</title>
-    <meta name="description" content="A demo site that works out monthly repayments for a building project. It is not a lender.">
+    <title>Kobo &amp; Key: the monthly cost of building your house (demo)</title>
+    <meta name="description" content="A demo site that shows what a building loan could cost each month. It is not a lender.">
+    <meta name="theme-color" content="#073b2a">
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./site.js"></script>
   </head>
   <body>
-    <p class="demo">This is a demo site for the Open Agentic Web Challenge. Kobo &amp; Key is made up and doesn’t lend money.</p>
-    <header class="wrap"><a class="brand" href="#top">Kobo &amp; Key</a></header>
-    <main id="top" class="wrap">
-      <h1>What would your build cost each month?</h1>
-      <div class="columns">
+    <p class="demo">Demo for the Open Agentic Web Challenge. Kobo &amp; Key is made up and doesn’t lend money.</p>
+    <header class="wrap top">
+      <a class="brand" href="#top"><img src="./favicon.svg" alt="" width="32" height="32"> Kobo &amp; Key</a>
+      <nav aria-label="Main"><a href="#assistant">Assistant</a><a href="#papers-section">Papers</a></nav>
+    </header>
+
+    <main id="top">
+      <section class="wrap intro">
+        <h1>Know the monthly cost before you lay a block</h1>
+        <p>Move the numbers to see what a building loan would take from your pocket each month.</p>
+      </section>
+
+      <section class="wrap calculator" aria-label="Repayment calculator">
         <form id="plan" novalidate>
-          <h2>Your numbers</h2>
-          <label for="total">Total cost of the build (₦)</label>
-          <input id="total" name="total" inputmode="numeric" autocomplete="off" placeholder="60,000,000">
-          <label for="own">Money you already have (₦)</label>
-          <input id="own" name="own" inputmode="numeric" autocomplete="off" placeholder="20,000,000">
-          <div class="pair">
-            <div><label for="rate">Yearly interest (%)</label><input id="rate" name="rate" inputmode="decimal" autocomplete="off" placeholder="Ask the lender"></div>
-            <div><label for="years">Years to repay</label><input id="years" name="years" inputmode="numeric" autocomplete="off" placeholder="10"></div>
+          <p id="example" class="example">These are example numbers. Change them to yours.</p>
+          <div class="amount">
+            <label for="total">What will the build cost?</label>
+            <span class="money"><span aria-hidden="true">₦</span><input id="total" name="total" inputmode="numeric" autocomplete="off"></span>
+            <input type="range" data-for="total" min="5000000" max="300000000" step="1000000" aria-label="Cost of the build">
           </div>
+          <div class="amount">
+            <label for="own">How much do you have already?</label>
+            <span class="money"><span aria-hidden="true">₦</span><input id="own" name="own" inputmode="numeric" autocomplete="off"></span>
+            <input type="range" data-for="own" min="0" max="300000000" step="1000000" aria-label="Money you already have">
+          </div>
+          <div class="pair">
+            <div class="amount">
+              <label for="rate">Interest a year</label>
+              <span class="money"><input id="rate" name="rate" inputmode="decimal" autocomplete="off"><span aria-hidden="true">%</span></span>
+              <input type="range" data-for="rate" min="0" max="40" step="0.5" aria-label="Interest a year">
+            </div>
+            <div class="amount">
+              <label for="years">Years to repay</label>
+              <span class="money"><input id="years" name="years" inputmode="numeric" autocomplete="off"><span aria-hidden="true">years</span></span>
+              <input type="range" data-for="years" min="1" max="30" step="1" aria-label="Years to repay">
+            </div>
+          </div>
+          <p class="hint">We don’t suggest a rate. Ask your lender for theirs.</p>
           <p id="plan-error" class="error" role="alert"></p>
-          <div id="result" role="status"></div>
         </form>
-        <section aria-labelledby="project-heading" class="project">
-          <h2 id="project-heading">Your project</h2>
-          <div id="project"></div>
-        </section>
-      </div>
+
+        <div class="answer">
+          <div role="status">
+            <p id="answer-label">You’d pay each month</p>
+            <p id="monthly" class="monthly"></p>
+            <p id="summary"></p>
+          </div>
+          <div id="wall-box">
+            <div id="wall" class="wall" aria-hidden="true"></div>
+            <p id="wall-note" class="wall-note"></p>
+            <ul class="key">
+              <li><i class="paid"></i> Paying off the loan</li>
+              <li><i class="interest"></i> Interest</li>
+            </ul>
+          </div>
+        </div>
+
+        <fieldset id="terms" class="terms"><legend>What if you took longer, or less time?</legend><div></div></fieldset>
+      </section>
 
       <section id="assistant" aria-labelledby="assistant-heading">
-        <h2 id="assistant-heading">Ask the assistant</h2>
-        <p>It can fill in the numbers above. If you sketched a house on <a id="agenticbuild-link" href="__AGENTICBUILD__/" target="_blank" rel="noopener">AgenticBuild</a>, it can ask to see it. You choose what AgenticBuild shares.</p>
-        <p id="assistant-status" role="status">Loading the assistant.</p>
-        <div class="questions">
-          <button type="button">Get my house from AgenticBuild and tell me what to prepare.</button>
-          <button type="button">What papers do lenders often ask for?</button>
-        </div>
-        <div id="agent-app">
-          <div data-ns-slot="header"></div>
-          <div class="panels">
-            <div data-ns-slot="chat"></div>
-            <div class="side"><div data-ns-slot="settings"></div><div data-ns-slot="agents"></div></div>
+        <div class="wrap">
+          <div class="assistant-intro">
+            <h2 id="assistant-heading">Bring the house you sketched</h2>
+            <p>If you planned a house on <a href="__AGENTICBUILD__/" target="_blank" rel="noopener">AgenticBuild</a>, our assistant can ask to see it. AgenticBuild opens its own window, and you choose what to share.</p>
+            <p id="assistant-status" role="status">Loading the assistant.</p>
+          </div>
+          <div id="agent-app">
+            <div data-ns-slot="header"></div>
+            <div class="panels">
+              <div class="chat-side">
+                <div data-ns-slot="chat"></div>
+                <div class="questions" aria-label="Questions to try">
+                  <button type="button">Get my house from AgenticBuild and tell me what to prepare.</button>
+                  <button type="button">What papers do lenders often ask for?</button>
+                  <button type="button">What if I repay over 15 years?</button>
+                </div>
+              </div>
+              <div class="side">
+                <div id="project" class="project" aria-live="polite"></div>
+                <div data-ns-slot="settings"></div>
+                <div data-ns-slot="agents"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section aria-labelledby="papers-heading">
-        <h2 id="papers-heading">Papers lenders often ask for</h2>
-        <p>Every lender has its own list, so check with yours.</p>
+      <section id="papers-section" class="wrap papers" aria-labelledby="papers-heading">
+        <div>
+          <h2 id="papers-heading">Get your papers ready</h2>
+          <p>Lenders often ask for these. Every lender has its own list, so check with yours.</p>
+          <p id="papers-count" class="papers-count" role="status"></p>
+          <div class="papers-bar" aria-hidden="true"><i id="papers-bar"></i></div>
+        </div>
         <ul id="papers"></ul>
       </section>
     </main>
-    <footer class="wrap"><p>For learning only. This isn’t financial advice or an offer of a loan.</p></footer>
+
+    <footer><div class="wrap"><p>For learning only. This isn’t financial advice or an offer of a loan. Repayments assume a fixed rate and equal monthly amounts, with no fees or insurance.</p></div></footer>
   </body>
 </html>
