@@ -5,7 +5,7 @@ import { Inspector } from './Inspector'
 import { PlanView } from './PlanView'
 import { OUTER, bedroomChoices, countBedrooms, facts, plots, showArea, showLength } from './plan'
 import type { PlotId } from './plan'
-import { sketch, useSketch } from './store'
+import { floorCount, floorName, sketch, useSketch } from './store'
 
 function PlotPicture({ plot, w, d }: { plot: PlotId; w: number; d: number }) {
   const size = plots[plot]
@@ -18,10 +18,25 @@ function PlotPicture({ plot, w, d }: { plot: PlotId; w: number; d: number }) {
   )
 }
 
+export function FloorSwitch({ name }: { name: string }) {
+  const { plan } = useSketch()
+  return (
+    <div className="floor-switch segments" role="group" aria-label="Floor on screen">
+      {([0, 1] as const).map(level => (
+        <label key={level}>
+          <input type="radio" name={name} checked={plan.level === level} onChange={() => sketch.showFloor(level)} />
+          <span>{floorName(level)}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
 export function Studio({ onUse }: { onUse: () => void }) {
   const { plan, plot, unit, selected, past, future, onBrief } = useSketch()
   const [view, setView] = useState<'plan' | '3d'>('plan')
   const numbers = facts(plan, plot)
+  const floors = floorCount(plan)
 
   return (
     <section className="studio wrap" id="sketch" aria-label="House sketch">
@@ -29,9 +44,20 @@ export function Studio({ onUse }: { onUse: () => void }) {
         <fieldset className="tool">
           <legend>Bedrooms</legend>
           <div className="segments">
-            {bedroomChoices.map(count => (
+            {bedroomChoices[floors].map(count => (
               <label key={count}>
                 <input type="radio" name="bedrooms" checked={countBedrooms(plan) === count} onChange={() => sketch.start(count)} />
+                <span>{count}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="tool">
+          <legend>Floors</legend>
+          <div className="segments">
+            {([1, 2] as const).map(count => (
+              <label key={count}>
+                <input type="radio" name="floors" checked={floors === count} onChange={() => sketch.start(countBedrooms(plan), count)} />
                 <span>{count}</span>
               </label>
             ))}
@@ -60,6 +86,7 @@ export function Studio({ onUse }: { onUse: () => void }) {
         </div>
       </div>
 
+      {floors === 2 && <FloorSwitch name="floor-on-stage" />}
       <div className="view-switch segments">
         {([['plan', 'Floor plan'], ['3d', '3D view']] as const).map(([id, label]) => (
           <label key={id}><input type="radio" name="view" checked={view === id} onChange={() => setView(id)} /><span>{label}</span></label>
@@ -76,6 +103,7 @@ export function Studio({ onUse }: { onUse: () => void }) {
         <div className="readout">
           <h2>{showArea(numbers.floorArea, unit)} <span>floor area</span></h2>
           <dl>
+            {floors === 2 && <div><dt>Each floor</dt><dd>{showArea(numbers.floorArea / 2, unit)}</dd></div>}
             <div><dt>House</dt><dd>{showLength(numbers.width, unit)} × {showLength(numbers.depth, unit)}</dd></div>
             <div><dt>9-inch blocks</dt><dd>about {numbers.outerBlocks.toLocaleString()}</dd></div>
             <div><dt>6-inch blocks</dt><dd>about {numbers.innerBlocks.toLocaleString()}</dd></div>
@@ -95,7 +123,7 @@ export function Studio({ onUse }: { onUse: () => void }) {
         <div className="readout">
           <h2>{numbers.checks.length ? 'Check these' : 'No problems spotted'}</h2>
           {numbers.checks.length
-            ? <ul>{numbers.checks.slice(0, 3).map(check => <li key={check}>{check}</li>)}</ul>
+            ? <ul>{numbers.checks.slice(0, 4).map(check => <li key={check}>{check}</li>)}</ul>
             : <p>We look at doors, room sizes, air in bathrooms and space on the plot.</p>}
         </div>
       </div>
@@ -113,6 +141,7 @@ export function SketchBesideChat() {
   const { plan, unit, selected, change, past } = useSketch()
   return (
     <div className="chat-sketch">
+      {plan.other && <FloorSwitch name="floor-by-chat" />}
       <PlanView plan={plan} unit={unit} selected={selected} label="Your sketch as it is now" />
       <p key={change?.key} className={change?.by === 'assistant' ? 'chat-change chat-change-new' : 'chat-change'}>
         {change ? change.text : 'Changes the assistant makes show here.'}

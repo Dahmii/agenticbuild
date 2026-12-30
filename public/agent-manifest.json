@@ -75,6 +75,7 @@
       "get_house_sketch",
       "set_room_size",
       "start_house_sketch",
+      "set_upstairs",
       "add_room",
       "try_another_spot",
       "change_room",

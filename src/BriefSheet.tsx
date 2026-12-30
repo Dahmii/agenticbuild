@@ -1,7 +1,7 @@
 import type { Brief } from './brief'
 import { PlanView } from './sketch/PlanView'
-import { countBedrooms, facts, showArea } from './sketch/plan'
-import { useSketch } from './sketch/store'
+import { countBedrooms, facts, floorsOf, showArea } from './sketch/plan'
+import { floorName, useSketch } from './sketch/store'
 import { tasteLines } from './sketch/taste'
 
 type Cell = { label: string; value: string; step: number; wide?: boolean; optional?: boolean }
@@ -43,11 +43,18 @@ export function BriefSheet({ brief, onEdit }: { brief: Brief; onEdit: (step: num
         ))}
       </div>
       {onBrief && (
-        <figure className="sheet-sketch">
-          <PlanView plan={plan} unit={unit} label="House sketch on the brief" />
+        <figure className={plan.other ? 'sheet-sketch sheet-two-floors' : 'sheet-sketch'}>
+          <div className="sheet-plans">
+            {floorsOf(plan).map(floor => (
+              <div key={floor.level}>
+                <PlanView plan={floor} unit={unit} label={`${floorName(floor.level)} on the brief`} />
+                {plan.other && <span className="sheet-label">{floorName(floor.level)}</span>}
+              </div>
+            ))}
+          </div>
           <figcaption>
             <span className="sheet-label">House sketch</span>
-            <strong>{countBedrooms(plan)} {countBedrooms(plan) === 1 ? 'bedroom' : 'bedrooms'}, {showArea(facts(plan, plot).floorArea, unit)}</strong>
+            <strong>{countBedrooms(plan)} {countBedrooms(plan) === 1 ? 'bedroom' : 'bedrooms'}, {showArea(facts(plan, plot).floorArea, unit)}{plan.other ? ' on two floors' : ''}</strong>
             <span>For discussion. Not a building plan.</span>
             <a className="screen-only" href="#sketch">Change the sketch</a>
           </figcaption>

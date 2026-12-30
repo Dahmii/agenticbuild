@@ -19,7 +19,7 @@ The project details are kept in this browser tab only (session storage), so they
 
 ## House sketch
 
-Visitors choose 1 to 4 bedrooms, drag walls on a floor plan and see the same house in 3D. They can add rooms, and the site finds good places for them. They can also choose looks, floors, colours and wishes. The assistant can do all of this from a plain request, and every change can be undone.
+Visitors choose one floor or two, start from 1 to 5 bedrooms, drag walls on a floor plan and see the same house in 3D. They can add rooms, and the site finds good places for them. They can also choose looks, floors, colours and wishes. The assistant can do all of this from a plain request, and every change can be undone.
 
 - `src/sketch/plan.ts`: starter layouts, wall limits, doors, windows, measurements and checks
 - `src/sketch/rooms.ts`: finds and scores places for new rooms, and removes or reuses rooms
@@ -27,7 +27,7 @@ Visitors choose 1 to 4 bedrooms, drag walls on a floor plan and see the same hou
 - `src/sketch/store.ts`: the shared sketch, undo, and what the assistant can do
 - `src/sketch/PlanView.tsx` and `scene.ts`: the floor plan and the 3D view (three.js, loaded after the plan)
 
-The sketch covers one floor. It is for discussion and is not a building plan. Block counts assume 3 m walls and 10 blocks per square metre, without waste, foundation or fence.
+Two-floor houses share their outside walls, and the stairs stay lined up when walls move. The sketch is for discussion and is not a building plan. Block counts assume 3 m walls and 10 blocks per square metre, without waste, foundation or fence.
 
 ## Interface
 

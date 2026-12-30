@@ -17,7 +17,7 @@ const steps = ['Basics', 'Scope', 'Budget and time', 'Contact']
 
 const questions = [
   'Add a laundry room near the kitchen.',
-  'I want the sitting room to feel bright and open.',
+  'Turn my house into a duplex.',
   'What is still missing from my brief?',
 ]
 

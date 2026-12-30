@@ -2,10 +2,10 @@
 // actions all change the same plan through the same functions.
 import { useSyncExternalStore } from 'react'
 import {
-  bedroomChoices, countBedrooms, facts, insideSize, measure, moveWall, planSentence, plots, resizeRoom, starterPlan, wallPosition,
+  bedroomChoices, countBedrooms, facts, flip, floorsOf, insideSize, measure, moveWall, planSentence, plots, resizeRoom, starterPlan, wallPosition,
 } from './plan'
-import type { Plan, PlotId, Room, Unit, WallId } from './plan'
-import { findSpots, neighbours, removeRoom, roomTypeIds, roomTypes, useRoomAs } from './rooms'
+import type { Floors, Plan, PlotId, Room, Unit, WallId } from './plan'
+import { addUpstairs, findSpots, neighbours, removeRoom, removeUpstairs, roomTypeIds, roomTypes, roomTypesOn, useRoomAs } from './rooms'
 import type { RoomTypeId, Spot } from './rooms'
 import { applyLook, colours, floors, lookIds, looks, wishesFor } from './taste'
 import type { ColourId, FloorId, LookId, WishId } from './taste'
@@ -25,7 +25,7 @@ export type SketchState = Snapshot & {
 }
 
 // Bump the number when starter layouts or wall ids change, so old saved sketches are ignored.
-const KEY = 'agenticbuild:sketch:2'
+const KEY = 'agenticbuild:sketch:3'
 
 function load(): SketchState {
   const fresh: SketchState = {
@@ -69,11 +69,15 @@ function record(before: Snapshot, next: Partial<SketchState>, text: string, by: 
 }
 
 // A new layout keeps the look and wishes for the whole house.
-function newLayout(bedrooms: number): Plan {
+function newLayout(bedrooms: number, floors: Floors): Plan {
   const { look, outside, note } = state.plan
-  const plan = starterPlan(bedrooms)
+  const plan = starterPlan(bedrooms, floors)
   return { ...(look ? applyLook(plan, look) : plan), outside, note }
 }
+
+export const floorCount = (plan: Plan): Floors => (plan.other ? 2 : 1)
+export const floorName = (level: 0 | 1) => (level ? 'Upstairs' : 'Ground floor')
+const layoutName = (bedrooms: number, floors: Floors) => `New ${bedrooms}-bedroom ${floors === 2 ? 'duplex' : 'bungalow'}`
 
 const placed = (spot: Spot) => {
   const grew = Math.round(spot.grew)
@@ -97,8 +101,33 @@ export const sketch = {
     if (plot !== state.plot) record(now(), { plot }, `Plot changed to ${plots[plot].label}`, by)
   },
 
-  start(bedrooms: number, by: Change['by'] = 'visitor') {
-    record(now(), { plan: newLayout(bedrooms), selected: null }, `New ${bedrooms}-bedroom layout`, by)
+  // Starts a new layout, with the nearest number of bedrooms that has one.
+  start(bedrooms: number, floors: Floors = floorCount(state.plan), by: Change['by'] = 'visitor', plot = state.plot) {
+    const choices: readonly number[] = bedroomChoices[floors]
+    const count = Math.min(Math.max(bedrooms, choices[0]), choices[choices.length - 1])
+    record(now(), { plan: newLayout(count, floors), plot, selected: null }, layoutName(count, floors), by)
+  },
+
+  // Changes which floor is on screen. It isn't an edit, so it adds no undo step.
+  showFloor(level: 0 | 1) {
+    if (state.plan.other && state.plan.level !== level) set({ plan: flip(state.plan), selected: null, placement: null, change: null })
+  },
+  addUpstairs(by: Change['by'] = 'visitor'): string | null {
+    const result = addUpstairs(state.plan, state.plot)
+    if ('reason' in result) { set({ change: { text: result.reason, by, key: ++changes } }); return result.reason }
+    const { look } = state.plan
+    const upstairs = flip(result.plan)
+    const grew = Math.round(result.plan.w * result.plan.d - state.plan.w * state.plan.d)
+    // Paint only the new floor, so choices on the ground floor stay as they are.
+    const plan = look ? { ...upstairs, rooms: applyLook({ ...upstairs, other: undefined }, look).rooms } : upstairs
+    record(now(), { plan, selected: null }, `Upstairs added${grew ? `. The ground floor grew by ${grew} m² to fit the stairs` : ''}.`, by)
+    return null
+  },
+  removeUpstairs(by: Change['by'] = 'visitor'): string | null {
+    const result = removeUpstairs(state.plan)
+    if ('reason' in result) return result.reason
+    record(now(), { plan: result.plan, selected: null }, 'Upstairs removed', by)
+    return null
   },
 
   // A drag shows every step but adds one undo step, when the wall is let go.
@@ -196,16 +225,21 @@ const describeRoom = (plan: Plan, id: string) => {
   }
 }
 
+const listRooms = (floor: Plan) => Object.keys(floor.rooms).map(id => describeRoom(floor, id))
+
 export function describeSketch() {
   const { plan, plot, past } = state
   const numbers = facts(plan, plot)
   return {
     summary: planSentence(plan, plot),
-    floors: 1,
+    floors: floorCount(plan),
+    floor_on_screen: floorName(plan.level),
     bedrooms: countBedrooms(plan),
     house: { width_m: round(numbers.width), depth_m: round(numbers.depth), floor_area_m2: round(numbers.floorArea) },
     plot: { size: plots[plot].label, covered_percent: Math.round(numbers.covered * 100), space_each_side_m: round(numbers.sideSpace), space_front_and_back_m: round(numbers.endSpace) },
-    rooms: Object.keys(plan.rooms).map(id => describeRoom(plan, id)),
+    ...(plan.other
+      ? { ground_floor: listRooms(floorsOf(plan)[0]), upstairs: listRooms(floorsOf(plan)[1]) }
+      : { rooms: listRooms(plan) }),
     look: plan.look ? looks[plan.look].name : 'not chosen',
     outside_walls: plan.outside ? colours[plan.outside].name : 'not chosen',
     visitor_wishes: plan.note ?? '',
@@ -230,25 +264,41 @@ function done(before: Plan, extra: object = {}): Done {
   const rooms = Object.keys(plan.rooms).filter(id =>
     !before.rooms[id] || JSON.stringify(describeRoom(before, id)) !== JSON.stringify(describeRoom(plan, id)))
   return {
-    ok: true, changed: change?.text ?? '', rooms_that_changed: rooms.map(id => describeRoom(plan, id)),
+    ok: true, changed: change?.text ?? '', ...(plan.other ? { floor: floorName(plan.level) } : {}), rooms_that_changed: rooms.map(id => describeRoom(plan, id)),
     house_area_m2: round(numbers.floorArea), house_area_before_m2: round(facts(before, plot).floorArea), things_to_check: numbers.checks, ...extra,
   }
 }
 
-const noRoom = (room: string) => refuse(`This sketch has no "${room}". Rooms: ${Object.entries(state.plan.rooms).map(([id, r]) => `${id} (${r.name})`).join(', ')}.`, 'room')
-const has = (room: string) => Object.hasOwn(state.plan.rooms, room)
+const noRoom = (room: string) => refuse(`This sketch has no "${room}". ${floorsOf(state.plan).map(floor => `${floorName(floor.level)}: ${Object.entries(floor.rooms).map(([id, r]) => `${id} (${r.name})`).join(', ')}`).join('. ')}.`, 'room')
+// Finds the room on either floor, and shows that floor so the visitor sees the change.
+function has(room: string): boolean {
+  if (Object.hasOwn(state.plan.rooms, room)) return true
+  if (!state.plan.other || !Object.hasOwn(state.plan.other.rooms, room)) return false
+  sketch.showFloor(state.plan.level ? 0 : 1)
+  return true
+}
 const isType = (type: string): type is RoomTypeId => (roomTypeIds as string[]).includes(type)
 const joinNotes = (old: string | undefined, added: string) => [old, added.trim()].filter(Boolean).join(old?.endsWith('.') ? ' ' : '. ').slice(0, 600)
 
 export const assistantSketch = {
   getHouseSketch: () => ({ ok: true as const, ...describeSketch() }),
 
-  startHouseSketch({ bedrooms, plot }: { bedrooms: number; plot?: string }): Refusal | Done {
-    if (!bedroomChoices.includes(bedrooms)) return refuse(`Starter layouts have ${bedroomChoices[0]} to ${bedroomChoices.at(-1)} bedrooms. Start with one of those, then add bedrooms.`, 'bedrooms')
+  startHouseSketch({ bedrooms, floors: storeys = 1, plot }: { bedrooms: number; floors?: number; plot?: string }): Refusal | Done {
+    if (storeys !== 1 && storeys !== 2) return refuse('A sketch can have 1 or 2 floors.', 'floors')
+    const choices: readonly number[] = bedroomChoices[storeys]
+    if (!choices.includes(bedrooms)) return refuse(`Layouts with ${storeys === 1 ? 'one floor' : 'two floors'} start with ${choices[0]} to ${choices.at(-1)} bedrooms. Start with one of those, then add or remove bedrooms.`, 'bedrooms')
     if (plot && !(plot in plots)) return refuse(`Choose a plot from ${Object.keys(plots).join(', ')}.`, 'plot')
-    const before = state.plan
-    record(now(), { plan: newLayout(bedrooms), plot: (plot as PlotId) ?? state.plot, selected: null }, `New ${bedrooms}-bedroom layout`, 'assistant')
-    return done(before)
+    sketch.start(bedrooms, storeys, 'assistant', (plot as PlotId) ?? state.plot)
+    return { ok: true, changed: state.change?.text ?? '', summary: planSentence(state.plan, state.plot) }
+  },
+
+  setUpstairs({ upstairs }: { upstairs: boolean }): Refusal | Done {
+    const reason = upstairs ? sketch.addUpstairs('assistant') : sketch.removeUpstairs('assistant')
+    if (reason) return refuse(reason)
+    return {
+      ok: true, changed: state.change?.text ?? '', summary: planSentence(state.plan, state.plot),
+      ...(upstairs ? { upstairs_rooms: Object.values(state.plan.rooms).map(item => item.name) } : {}),
+    }
   },
 
   setRoomSize({ room, width_m, depth_m }: { room: string; width_m?: number; depth_m?: number }): Refusal | Done {
@@ -261,9 +311,12 @@ export const assistantSketch = {
     return done(before, { asked_for: { width_m, depth_m }, reached_exactly: reached(width_m, size.width) && reached(depth_m, size.depth) })
   },
 
-  addRoom({ type, name, beside }: { type: string; name?: string; beside?: string }): Refusal | Done {
+  addRoom({ type, name, beside, floor }: { type: string; name?: string; beside?: string; floor?: string }): Refusal | Done {
     if (!isType(type)) return refuse(`Choose a type from ${roomTypeIds.join(', ')}. Use the closest one and give a name.`, 'type')
     if (beside && !has(beside)) return noRoom(beside)
+    if ((floor === 'upstairs' || type === 'balcony') && !state.plan.other) return refuse('This house has no upstairs yet. Add one with set_upstairs first.', 'floor')
+    if (!beside && floor) sketch.showFloor(floor === 'upstairs' ? 1 : 0)
+    if (!roomTypesOn(state.plan.level).includes(type)) sketch.showFloor(state.plan.level ? 0 : 1)
     const before = state.plan
     if (!sketch.add(type, { name, beside }, 'assistant')) return refuse(state.change?.text ?? 'There is no good place for it.')
     const { placement, plan } = state
@@ -323,7 +376,7 @@ export const assistantSketch = {
   },
 
   undoHouseChange(): Refusal | Done {
-    const before = state.plan
-    return sketch.undo('assistant') ? done(before) : refuse('There is nothing to undo.')
+    if (!sketch.undo('assistant')) return refuse('There is nothing to undo.')
+    return { ok: true, changed: 'Last change undone', summary: planSentence(state.plan, state.plot) }
   },
 }

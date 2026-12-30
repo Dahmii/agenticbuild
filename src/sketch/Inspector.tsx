@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { ArrowLeft, Minus, Plus, Shuffle, Trash2 } from 'lucide-react'
 import { insideSize, measure, showArea, showLength } from './plan'
-import { roomTypeIds, roomTypes } from './rooms'
+import { roomTypes, roomTypesOn } from './rooms'
 import type { RoomTypeId } from './rooms'
 import { sketch, useSketch } from './store'
 import { colours, floorOf, floors, lookIds, looks, wishes, wishesFor } from './taste'
@@ -56,8 +56,9 @@ function RoomPanel({ id }: { id: string }) {
   const step = unit === 'm' ? 0.1 : 0.1524 // 10 cm or 6 inches
   const wants = room.wishes ?? []
   const toggle = (wish: WishId) => sketch.tasteRoom(id, { wishes: wants.includes(wish) ? wants.filter(item => item !== wish) : [...wants, wish] })
-  const fixed = id === 'living' || room.kind === 'hall'
-  const current = roomTypeIds.find(type => roomTypes[type].kind === room.kind && room.name.startsWith(roomTypes[type].name))
+  const fixed = id === 'living' || id === 'stairs' || room.kind === 'hall'
+  const types = roomTypesOn(plan.level)
+  const current = types.find(type => roomTypes[type].kind === room.kind && room.name.startsWith(roomTypes[type].name))
 
   return (
     <>
@@ -102,7 +103,7 @@ function RoomPanel({ id }: { id: string }) {
             Use this room as
             <select value={current ?? ''} onChange={event => sketch.useAs(id, event.target.value as RoomTypeId)}>
               {!current && <option value="">{room.name}</option>}
-              {roomTypeIds.map(type => <option key={type} value={type}>{roomTypes[type].name}</option>)}
+              {types.map(type => <option key={type} value={type}>{roomTypes[type].name}</option>)}
             </select>
           </label>
           <button type="button" className="icon-button" onClick={() => sketch.remove(id)}><Trash2 size={18} aria-hidden /> Remove</button>
@@ -119,13 +120,19 @@ function HousePanel() {
     <>
       <h2>Make it yours</h2>
       <div className="pick">
-        <h3>Add a room</h3>
+        <h3>{plan.other ? (plan.level ? 'Add a room upstairs' : 'Add a room on the ground floor') : 'Add a room'}</h3>
         <p>We’ll find a good place for it. Select any room to change it.</p>
         <div className="chips">
-          {roomTypeIds.map(type => (
+          {roomTypesOn(plan.level).map(type => (
             <button type="button" key={type} className="chip-button" onClick={() => sketch.add(type)}><Plus size={16} aria-hidden /> {roomTypes[type].name}</button>
           ))}
         </div>
+      </div>
+      <div className="pick">
+        {plan.other
+          ? <button type="button" className="icon-button" onClick={() => sketch.removeUpstairs()}><Trash2 size={18} aria-hidden /> Remove the upstairs</button>
+          : <button type="button" className="icon-button wide-button" onClick={() => sketch.addUpstairs()}><Plus size={18} aria-hidden /> Add an upstairs</button>}
+        {!plan.other && <p className="pick-note">Keeps this floor, and adds stairs with bedrooms above.</p>}
       </div>
       <fieldset className="pick">
         <legend>Choose a look</legend>
@@ -147,7 +154,7 @@ function HousePanel() {
         </div>
       </fieldset>
       <Swatches<ColourId> legend="Outside walls" options={colours} value={plan.outside} onPick={outside => sketch.tasteHouse({ outside })} />
-      <NoteBox label="What else would you love?" hint="An upstairs balcony, a mango tree in front, a kitchen that catches the breeze" value={plan.note ?? ''} onSave={note => sketch.tasteHouse({ note })} />
+      <NoteBox label="What else would you love?" hint="A mango tree in front, a big gate, a kitchen that catches the breeze" value={plan.note ?? ''} onSave={note => sketch.tasteHouse({ note })} />
       <p className="pick-note">Your architect sees this on the brief, even when the sketch can’t show it.</p>
     </>
   )

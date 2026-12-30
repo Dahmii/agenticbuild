@@ -64,6 +64,7 @@
 
 #agent-app a { color: #93c0ff; }
 .chat-sketch { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem 1rem; align-items: center; padding: 0.875rem 1rem; background: #0f1a24; border-radius: 4px; }
+.chat-sketch .floor-switch { grid-column: 1 / -1; padding: 0; background: none; }
 .chat-sketch .plan { grid-column: 1 / -1; height: 17rem; }
 .chat-change { color: #a9bac7; }
 .chat-change-new { color: #ffc91f; font-weight: 600; }

@@ -25,7 +25,7 @@ function page(method) {
 }
 
 const ROOM = { type: "string", maxLength: 40, description: "Room id from get_house_sketch, such as kitchen or bed1." }
-const ROOM_TYPES = ["laundry", "study", "prayer", "pantry", "store", "toilet", "bathroom", "bedroom", "lounge", "dining", "kitchen"]
+const ROOM_TYPES = ["laundry", "study", "prayer", "pantry", "store", "toilet", "bathroom", "bedroom", "lounge", "dining", "kitchen", "balcony"]
 const COLOURS = ["white", "cream", "sand", "clay", "sage", "sky", "navy", "charcoal"]
 
 export function registerActions(actions) {
@@ -43,7 +43,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "get_house_sketch",
-    description: "Read the visitor's current one-floor sketch: every room's id, name, inside size in metres, wishes, notes and finishes, plus the look, house and plot sizes, a rough block count with its basis, and things to check. Width runs side to side, depth runs back to front.",
+    description: "Read the visitor's current sketch, one floor or two: every room's id, name, inside size in metres, wishes, notes and finishes, plus the look, house and plot sizes, a rough block count with its basis, and things to check. Width runs side to side, depth runs back to front.",
     effect: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     execute: page("getHouseSketch"),
@@ -68,18 +68,32 @@ export function registerActions(actions) {
 
   actions.register({
     name: "start_house_sketch",
-    description: "Replace the sketch with a new starter layout for 1 to 4 bedrooms. This drops added rooms and wall changes, so use it only for a fresh start. To add a bedroom, use add_room.",
+    description: "Replace the sketch with a new starter layout: 1 to 4 bedrooms on one floor, or 3 to 5 on two floors (a duplex). This drops added rooms and wall changes, so use it only for a fresh start. To add a bedroom, use add_room.",
     effect: "write",
     inputSchema: {
       type: "object",
       properties: {
-        bedrooms: { type: "integer", minimum: 1, maximum: 4, description: "Number of bedrooms the visitor asked for." },
+        bedrooms: { type: "integer", minimum: 1, maximum: 5, description: "Number of bedrooms the visitor asked for." },
+        floors: { type: "integer", minimum: 1, maximum: 2, description: "2 for a duplex or storey building. Default 1." },
         plot: { type: "string", enum: ["50x100", "60x120", "100x100"], description: "Plot size in feet, only if the visitor gave one." },
       },
       required: ["bedrooms"],
       additionalProperties: false,
     },
     execute: page("startHouseSketch"),
+  })
+
+  actions.register({
+    name: "set_upstairs",
+    description: "Add an upstairs to the visitor's current house, or remove it. Adding keeps the ground floor, finds a place for stairs and lays out bedrooms above. Every room id upstairs starts with up-, such as up-bed1 for the first bedroom there.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      properties: { upstairs: { type: "boolean", description: "true to add, false to remove." } },
+      required: ["upstairs"],
+      additionalProperties: false,
+    },
+    execute: page("setUpstairs"),
   })
 
   actions.register({
@@ -92,6 +106,7 @@ export function registerActions(actions) {
         type: { type: "string", enum: ROOM_TYPES, description: "The closest kind of room." },
         name: { type: "string", maxLength: 30, description: "The visitor's own name for the room, if it differs from the type." },
         beside: { type: "string", maxLength: 40, description: "Id of a room it must touch, only if the visitor said so." },
+        floor: { type: "string", enum: ["ground", "upstairs"], description: "Which floor, if the visitor said. Default: the one on screen." },
       },
       required: ["type"],
       additionalProperties: false,
@@ -138,7 +153,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "set_house_style",
-    description: "Set the whole house's look or outside colour, or save a wish the sketch can't show, such as a balcony. A look repaints every room: bright (white, tiles), warm (cream, clay, wood), calm (sage, sky, wood), bold (navy, charcoal, stone).",
+    description: "Set the whole house's look or outside colour, or save a wish the sketch can't show, such as a pool. A look repaints every room: bright (white, tiles), warm (cream, clay, wood), calm (sage, sky, wood), bold (navy, charcoal, stone).",
     effect: "write",
     inputSchema: {
       type: "object",

@@ -6,10 +6,13 @@ import {
 } from 'three'
 import type { Material, Object3D } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { OUTER, WALL_HEIGHT, draw, plots } from './plan'
+import { OUTER, RAIL_HEIGHT, WALL_HEIGHT, draw, floorsOf, near, plots } from './plan'
 import type { Kind, Plan, PlotId, Rect, Wall } from './plan'
 import { colours, floorOf, floors } from './taste'
 import type { ColourId, FloorId } from './taste'
+
+const SLAB = 0.15
+const STOREY = WALL_HEIGHT + SLAB
 
 export type Scene = {
   show: (plan: Plan, plot: PlotId, selected: string | null) => void
@@ -120,6 +123,26 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     }
   }
 
+  // Two flights with a half landing, up to the floor above.
+  const steps = (group: Group, r: Rect) => {
+    const long = r.x1 - r.x0 >= r.y1 - r.y0
+    const length = (long ? r.x1 - r.x0 : r.y1 - r.y0) - 0.2
+    const width = (long ? r.y1 - r.y0 : r.x1 - r.x0) - 0.2
+    const count = 9
+    const tread = (length - 1) / count
+    const rise = STOREY / (count * 2)
+    const step = (u0: number, u1: number, v0: number, v1: number, top: number) => {
+      const [a, b] = [0.1, 0.1]
+      if (long) box(group, r.x0 + a + u0, r.x0 + a + u1, 0.02, top, r.y0 + b + v0, r.y0 + b + v1, soft)
+      else box(group, r.x0 + b + v0, r.x0 + b + v1, 0.02, top, r.y0 + a + u0, r.y0 + a + u1, soft)
+    }
+    for (let i = 0; i < count; i++) {
+      step(i * tread, (i + 1) * tread, 0, width * 0.47, rise * (i + 1))
+      step(i * tread, (i + 1) * tread, width * 0.53, width, STOREY - rise * i)
+    }
+    step(count * tread, length, 0, width, rise * count)
+  }
+
   // A bed, sofa or table in the main rooms, so people can judge how big a room really is.
   const furnish = (group: Group, kind: Kind, r: Rect) => {
     const w = r.x1 - r.x0
@@ -161,11 +184,34 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   const build = () => {
     if (!shown) return
     const { plan, plot, selected } = shown
+    const house = new Group()
+    // The ground floor view lifts the upstairs off. The upstairs view sits on the floor below.
+    floorsOf(plan).filter(floor => floor.level <= plan.level).forEach(floor => {
+      const top = floor.level === plan.level
+      const layer = buildFloor(floor, top ? selected : null, top ? height : WALL_HEIGHT, top)
+      layer.position.y = floor.level * STOREY
+      house.add(layer)
+    })
+    addPlot(house, plan, plot)
+    house.position.set(-plan.w / 2, 0, -plan.d / 2)
+    scene.remove(model)
+    clear(model)
+    model = house
+    scene.add(model)
+    ask()
+  }
+
+  const buildFloor = (plan: Plan, selected: string | null, cut: number, pick: boolean): Group => {
     const { rects, walls } = draw(plan)
     const next = new Group()
 
     for (const [id, r] of Object.entries(rects)) {
       const kind = plan.rooms[id].kind
+      if (kind === 'stairs') {
+        if (plan.level === 0) steps(next, r)
+        if (plan.level === 1) continue // open to the stairs below
+      }
+      if (plan.level === 1) box(next, r.x0, r.x1, -SLAB, 0, r.y0, r.y1, cutWall, false)
       const shape = new PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0)
       const uv = shape.attributes.uv
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (r.x1 - r.x0) / 1.2, uv.getY(i) * (r.y1 - r.y0) / 1.2)
@@ -173,7 +219,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       floor.rotation.x = -Math.PI / 2
       floor.position.set((r.x0 + r.x1) / 2, 0.02, (r.y0 + r.y1) / 2)
       floor.receiveShadow = true
-      floor.userData.room = id
+      if (pick) floor.userData.room = id
       next.add(floor)
       if (id === selected) {
         // A yellow edge marks the chosen room and leaves its floor visible.
@@ -198,6 +244,10 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       })
       return paint[(id ? plan.rooms[id].walls : plan.outside) ?? 'white']
     }
+    const onBalcony = (wall: Wall, middle: number) => (wall.thickness === OUTER) && Object.entries(rects).some(([id, r]) =>
+      plan.rooms[id].kind === 'balcony' && (wall.dir === 'x'
+        ? r.y0 <= middle && r.y1 >= middle && (near(r.x0, wall.at) || near(r.x1, wall.at))
+        : r.x0 <= middle && r.x1 >= middle && (near(r.y0, wall.at) || near(r.y1, wall.at))))
     for (const wall of walls) {
       const half = wall.thickness / 2
       const corner = wall.thickness === OUTER ? (wall.dir === 'x' ? -half : half) : 0
@@ -209,11 +259,14 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       // Rooms meet at these points, so the paint can change there.
       const joins = Object.values(rects).flatMap(r => wall.dir === 'x' ? [r.y0, r.y1] : [r.x0, r.x1]).filter(at => at > start + 0.01 && at < end - 0.01)
       const part = (from: number, to: number, low: number, high: number) => {
-        const top = Math.min(high, height)
+        const top = Math.min(high, cut)
         if (to - from < 0.005 || top - low < 0.005) return
         const stops = [from, ...[...new Set(joins)].filter(at => at > from + 0.01 && at < to - 0.01).sort((a, b) => a - b), to]
         for (let i = 1; i < stops.length; i++) {
           const [u0, u1] = [stops[i - 1], stops[i]]
+          const rail = onBalcony(wall, (u0 + u1) / 2)
+          const top = Math.min(high, cut, rail ? RAIL_HEIGHT : WALL_HEIGHT)
+          if (top - low < 0.005) continue
           const plus = facing(wall, (u0 + u1) / 2, 1)
           const minus = facing(wall, (u0 + u1) / 2, -1)
           const shape = wall.dir === 'x' ? new BoxGeometry(wall.thickness, top - low, u1 - u0) : new BoxGeometry(u1 - u0, top - low, wall.thickness)
@@ -221,11 +274,11 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
           mesh.position.set(...place((u0 + u1) / 2, 0, (low + top) / 2))
           mesh.castShadow = mesh.receiveShadow = true
           next.add(mesh)
-        }
-        for (const v of [-half, half]) {
-          line(from, v, top, to, v, top)
-          line(from, v, low, from, v, top)
-          line(to, v, low, to, v, top)
+          for (const v of [-half, half]) {
+            line(u0, v, top, u1, v, top)
+            if (i === 1) line(u0, v, low, u0, v, top)
+            if (i === stops.length - 1) line(u1, v, low, u1, v, top)
+          }
         }
       }
       let from = start
@@ -233,7 +286,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
         part(from, o.from, 0, WALL_HEIGHT)
         part(o.from, o.to, 0, o.sill)
         part(o.from, o.to, o.top, WALL_HEIGHT)
-        const top = Math.min(o.top, height)
+        const top = Math.min(o.top, cut)
         if (o.kind === 'window' && top > o.sill) {
           if (wall.dir === 'x') box(next, wall.at - 0.02, wall.at + 0.02, o.sill, top, o.from, o.to, glass, false)
           else box(next, o.from, o.to, o.sill, top, wall.at - 0.02, wall.at + 0.02, glass, false)
@@ -245,8 +298,11 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     const outline = new BufferGeometry()
     outline.setAttribute('position', new Float32BufferAttribute(lines, 3))
     next.add(new LineSegments(outline, ink))
+    return next
+  }
 
-    // The plot, with the house centred between the sides and set back from the road.
+  // The plot, with the house centred between the sides and set back from the road.
+  const addPlot = (group: Group, plan: Plan, plot: PlotId) => {
     const size = plots[plot]
     const free = Math.max(size.d - plan.d - OUTER, 0)
     const y1 = plan.d + free * 0.45
@@ -255,16 +311,9 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     land.rotation.x = -Math.PI / 2
     land.position.set(plan.w / 2, -0.02, y1 - size.d / 2)
     land.receiveShadow = true
-    const line = new BufferGeometry()
-    line.setAttribute('position', new Float32BufferAttribute([x0, 0, y1 - size.d, x0 + size.w, 0, y1 - size.d, x0 + size.w, 0, y1, x0, 0, y1], 3))
-    next.add(land, new LineLoop(line, boundary))
-
-    next.position.set(-plan.w / 2, 0, -plan.d / 2)
-    scene.remove(model)
-    clear(model)
-    model = next
-    scene.add(model)
-    ask()
+    const edge = new BufferGeometry()
+    edge.setAttribute('position', new Float32BufferAttribute([x0, 0, y1 - size.d, x0 + size.w, 0, y1 - size.d, x0 + size.w, 0, y1, x0, 0, y1], 3))
+    group.add(land, new LineLoop(edge, boundary))
   }
 
   // Keep the house the same size on screen whatever the shape of the panel.
@@ -276,9 +325,10 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     if (shown) {
-      const span = Math.hypot(shown.plan.w, shown.plan.d) * 1.75
+      const span = Math.hypot(shown.plan.w, shown.plan.d) * 1.75 + shown.plan.level * 5
+      controls.target.y = shown.plan.level * 2.2
       const distance = span / Math.min(1, camera.aspect * 0.92)
-      if (Math.abs(distance - fitted) > 0.5) { fitted = distance; camera.position.setLength(distance) }
+      if (Math.abs(distance - fitted) > 0.5) { fitted = distance; camera.position.sub(controls.target).setLength(distance).add(controls.target) }
     }
     controls.update()
     ask()
@@ -296,8 +346,9 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     const point = new Vector2(((event.clientX - area.left) / area.width) * 2 - 1, -((event.clientY - area.top) / area.height) * 2 + 1)
     const ray = new Raycaster(new Vector3(), new Vector3())
     ray.setFromCamera(point, camera)
-    const floors = model.children.filter(item => item.userData.room)
-    const hit = ray.intersectObjects(floors)[0]?.object.userData.room as string | undefined
+    const pickable: Object3D[] = []
+    model.traverse(item => { if (item.userData.room) pickable.push(item) })
+    const hit = ray.intersectObjects(pickable)[0]?.object.userData.room as string | undefined
     onSelect(hit && hit !== shown?.selected ? hit : null)
   }
   renderer.domElement.addEventListener('pointerdown', press)
@@ -305,7 +356,8 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
 
   return {
     show(plan, plot, selected) {
-      const resized = !shown || Math.abs(Math.hypot(shown.plan.w, shown.plan.d) - Math.hypot(plan.w, plan.d)) > 1.5
+      const lifted = shown?.plan.level !== plan.level
+      const resized = !shown || lifted || Math.abs(Math.hypot(shown.plan.w, shown.plan.d) - Math.hypot(plan.w, plan.d)) > 1.5
       shown = { plan, plot, selected }
       build()
       if (resized) fit()

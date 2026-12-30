@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { INNER, OUTER, draw, insideSize, showArea, showLength, wallRange } from './plan'
+import { INNER, OUTER, draw, insideSize, near, showArea, showLength, wallRange } from './plan'
 import type { Opening, Plan, Rect, Unit, Wall } from './plan'
 import { sketch } from './store'
 
@@ -29,6 +29,34 @@ function Tape({ x0, y0, x1, y1, text, size }: { x0: number; y0: number; x1: numb
       <text x={mx} y={my} fontSize={size}>{text}</text>
     </g>
   )
+}
+
+// Two flights side by side, with an arrow that points the way up.
+function Stairs({ r, up }: { r: Rect; up: boolean }) {
+  const long = r.x1 - r.x0 >= r.y1 - r.y0
+  const length = long ? r.x1 - r.x0 : r.y1 - r.y0
+  const width = long ? r.y1 - r.y0 : r.x1 - r.x0
+  const treads = Math.floor((length - 1.1) / 0.28)
+  const place = long ? `translate(${r.x0} ${r.y0})` : `translate(${r.x0} ${r.y0}) matrix(0 1 1 0 0 0)`
+  const [a, b] = [width * 0.27, width * 0.73]
+  return (
+    <g className="stairs" transform={place} aria-hidden>
+      {Array.from({ length: Math.max(treads, 0) }, (_, i) => <line key={i} x1={0.35 + i * 0.28} x2={0.35 + i * 0.28} y1={0.1} y2={width - 0.1} />)}
+      <line x1={0.2} x2={length - 0.8} y1={width / 2} y2={width / 2} />
+      <path className="stairs-way" d={`M0.4 ${up ? a : b}H${length - 0.45}V${up ? b : a}H0.5M0.75 ${(up ? b : a) - 0.16}L0.5 ${up ? b : a}L0.75 ${(up ? b : a) + 0.16}`} />
+    </g>
+  )
+}
+
+// The open sides of a balcony.
+function railings(plan: Plan, r: Rect) {
+  const inset = INNER / 2
+  return [
+    ...(near(r.y0, 0) ? [{ x1: r.x0 + inset, x2: r.x1 - inset, y1: 0, y2: 0 }] : []),
+    ...(near(r.y1, plan.d) ? [{ x1: r.x0 + inset, x2: r.x1 - inset, y1: plan.d, y2: plan.d }] : []),
+    ...(near(r.x0, 0) ? [{ x1: 0, x2: 0, y1: r.y0 + inset, y2: r.y1 - inset }] : []),
+    ...(near(r.x1, plan.w) ? [{ x1: plan.w, x2: plan.w, y1: r.y0 + inset, y2: r.y1 - inset }] : []),
+  ]
 }
 
 function OpeningMark({ o, wall }: { o: Opening; wall: Wall }) {
@@ -145,7 +173,7 @@ export function PlanView({ plan, unit, selected = null, interactive = false, lab
             ? Math.min(14, Math.max(11, (along - 8) / (name.length * 0.56)))
             : Math.min(0.55, (along / scale - 0.35) / (name.length * 0.56)) * scale
           const area = showArea(insideSize(plan, r).area, unit)
-          const showsArea = (turn ? w : h) * scale > size * (turn ? 5 : 3.2) && kind !== 'hall' && interactive && along > area.length * 7
+          const showsArea = kind !== 'stairs' && (turn ? w : h) * scale > size * (turn ? 5 : 3.2) && kind !== 'hall' && interactive && along > area.length * 7
           return (
             <g key={id} className={`room room-${kind}${selected === id ? ' room-selected' : ''}`} onClick={interactive ? () => sketch.select(selected === id ? null : id) : undefined}>
               <rect x={r.x0} y={r.y0} width={w} height={h} />
@@ -158,6 +186,8 @@ export function PlanView({ plan, unit, selected = null, interactive = false, lab
         })}
       </g>
 
+      {rects.stairs && <Stairs r={rects.stairs} up={plan.level === 0} />}
+
       <g className="walls">
         {walls.map(wall => {
           const extra = wall.thickness === OUTER ? OUTER / 2 : 0
@@ -166,6 +196,9 @@ export function PlanView({ plan, unit, selected = null, interactive = false, lab
             ? <line key={wall.id} className={active === wall.id ? 'wall-active' : ''} x1={wall.at} x2={wall.at} y1={a} y2={b} strokeWidth={wall.thickness} />
             : <line key={wall.id} className={active === wall.id ? 'wall-active' : ''} y1={wall.at} y2={wall.at} x1={a} x2={b} strokeWidth={wall.thickness} />
         })}
+        {Object.entries(rects).filter(([id]) => plan.rooms[id].kind === 'balcony').flatMap(([id, r]) => railings(plan, r).map((rail, i) => (
+          <g key={`${id}-${i}`}><line className="rail-gap" {...rail} strokeWidth={OUTER + 0.04} /><line className="rail" {...rail} strokeWidth={0.07} /></g>
+        )))}
         {walls.flatMap(wall => wall.openings.map((o, i) => <OpeningMark key={`${wall.id}-${i}`} o={o} wall={wall} />))}
       </g>
 
@@ -173,7 +206,7 @@ export function PlanView({ plan, unit, selected = null, interactive = false, lab
         <g className="outside-size">
           <text fontSize={px(13)} x={plan.w / 2} y={px(-22)}>{showLength(plan.w + OUTER, unit)}</text>
           <text fontSize={px(13)} transform={`translate(${px(-22)} ${plan.d / 2}) rotate(-90)`}>{showLength(plan.d + OUTER, unit)}</text>
-          <text fontSize={px(13)} x={plan.w / 2} y={plan.d + px(34)}>Road side</text>
+          <text fontSize={px(13)} x={plan.w / 2} y={plan.d + px(34)}>{plan.level ? 'Upstairs, road side' : 'Road side'}</text>
         </g>
         {/* Grab areas along each wall come first, so a handle is never covered by another wall. */}
         {walls.filter(movable).map(wall => (
