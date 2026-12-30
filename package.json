@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "build:network": "node scripts/build_network.mjs public/agenticbuild.hocon --manifest public/agent-manifest.json",
     "check:network": "node scripts/build_network.mjs public/agenticbuild.hocon --manifest public/agent-manifest.json --check",
-    "serve:agent": "node scripts/serve_site.mjs dist --port 8080"
+    "serve:agent": "node scripts/serve_site.mjs dist --port 8080",
+    "build:finance": "node scripts/build_finance.mjs",
+    "serve:finance": "npm run build:finance && node scripts/serve_site.mjs finance-demo/dist --port 8081 --open-as localhost"
   },
   "dependencies": {
     "@fontsource-variable/radio-canada": "^6.0.1",

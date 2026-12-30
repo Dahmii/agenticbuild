@@ -15,7 +15,7 @@ The first Agentic Web integration adds one read-only action, `website_get_projec
 
 The assistant can summarise the project brief and identify details that are missing or uncertain. It cannot yet search a provider directory, verify professionals, prepare or submit real enquiries, contact providers, persist projects to an account, or track provider replies.
 
-The project details are kept in this browser tab only (session storage), so they survive the reload that saving an AI key causes. Contact details are never stored and are cleared on reload. Nothing is saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
+The project details are kept in this browser tab only (session storage), so they survive the reload that saving an AI key causes. A short summary, without contact details, also stays in this browser (local storage) so the visitor can share it with another website. Contact details are never stored and are cleared on reload. Nothing is saved to a database. When the visitor asks the assistant to read the brief, the relevant project details and chat messages are sent to the AI provider selected in the runtime settings. Contact details are not included in the agent action.
 
 ## House sketch
 
@@ -82,7 +82,7 @@ For local testing, use an API key with a low spending limit. When finished, dele
 
 ## Important limitations
 
-- Project briefs last only as long as the browser tab. Contact details are cleared when the page is refreshed.
+- Project briefs last only as long as the browser tab, apart from the sharing summary, which stays until the visitor clears this site's data. Contact details are cleared when the page is refreshed.
 - The assistant only has access to the current project brief through its read action.
 - No real construction providers are listed, contacted or verified.
 - No enquiry or quotation is submitted.
@@ -90,3 +90,40 @@ For local testing, use an API key with a low spending limit. When finished, dele
 - The public network configuration and agent instructions are visible to anyone.
 
 Official challenge repository: https://github.com/cognizant-ai-labs/agentic-web
+
+## Sharing a house with another website
+
+`finance-demo/` is a second, separate website: Kobo & Key, a made-up finance site with its own assistant. It shows how an independent agent can use an AgenticBuild project with the visitor's permission.
+
+1. The visitor asks the finance assistant to get their house.
+2. The chat asks them to allow contact with AgenticBuild. Nothing is fetched before that.
+3. AgenticBuild opens its own window. The visitor ticks what to share, or refuses.
+4. The finance site gets only the ticked parts, once.
+
+- `src/share.ts` keeps a short project summary in this browser (local storage). It never holds the visitor's name, email or phone number.
+- `public/bridge/bridge-actions.js` lists what is shared and which sites may ask.
+- `public/bridge/share-house.js` is the window where the visitor decides.
+- `public/sites.js` holds both sites' addresses.
+
+AgenticBuild's assistant runs in the visitor's browser on their own AI key, so one shared request uses about 7,000 tokens.
+
+### Run both sites
+
+```bash
+npm run build
+npm run serve:agent
+```
+
+In a second terminal:
+
+```bash
+npm run serve:finance
+```
+
+Open http://127.0.0.1:8080 and http://localhost:8081 in the same browser. Use exactly those names.
+
+### Deploy both sites
+
+1. Deploy this repository as AgenticBuild. Put its address in `hosted.agenticbuild` in `public/sites.js` and push.
+2. Create a second Vercel project from the same repository, with **Root Directory** set to `finance-demo`.
+3. Put the second address in `hosted.finance` and push, so that AgenticBuild accepts it.

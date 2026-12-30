@@ -12,4 +12,6 @@ dist-ssr
 public/agenticbuild.network.json
 public/agent-mcp.json
 public/.well-known/
-public/bridge/
+public/bridge/action-bridge.html
+public/bridge/agent-manifest.json
+finance-demo/dist/

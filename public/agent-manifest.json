@@ -28,7 +28,7 @@
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "AgenticBuild's actions are used only by its own assistant. No partner sites are connected."
+    "note": "AgenticBuild calls no other sites. Sites listed in bridge/bridge-actions.js can ask for the visitor's house, and the visitor decides in a window on AgenticBuild."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
@@ -81,7 +81,8 @@
       "change_room",
       "remove_room",
       "set_house_style",
-      "undo_house_change"
+      "undo_house_change",
+      "share_house"
     ]
   }
 }

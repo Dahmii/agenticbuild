@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kobo &amp; Key: plan the cost of your build (demo)</title>
+    <meta name="description" content="A demo site that works out monthly repayments for a building project. It is not a lender.">
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./site.js"></script>
+  </head>
+  <body>
+    <p class="demo">This is a demo site for the Open Agentic Web Challenge. Kobo &amp; Key is made up and doesn’t lend money.</p>
+    <header class="wrap"><a class="brand" href="#top">Kobo &amp; Key</a></header>
+    <main id="top" class="wrap">
+      <h1>What would your build cost each month?</h1>
+      <div class="columns">
+        <form id="plan" novalidate>
+          <h2>Your numbers</h2>
+          <label for="total">Total cost of the build (₦)</label>
+          <input id="total" name="total" inputmode="numeric" autocomplete="off" placeholder="60,000,000">
+          <label for="own">Money you already have (₦)</label>
+          <input id="own" name="own" inputmode="numeric" autocomplete="off" placeholder="20,000,000">
+          <div class="pair">
+            <div><label for="rate">Yearly interest (%)</label><input id="rate" name="rate" inputmode="decimal" autocomplete="off" placeholder="Ask the lender"></div>
+            <div><label for="years">Years to repay</label><input id="years" name="years" inputmode="numeric" autocomplete="off" placeholder="10"></div>
+          </div>
+          <p id="plan-error" class="error" role="alert"></p>
+          <div id="result" role="status"></div>
+        </form>
+        <section aria-labelledby="project-heading" class="project">
+          <h2 id="project-heading">Your project</h2>
+          <div id="project"></div>
+        </section>
+      </div>
+
+      <section id="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask the assistant</h2>
+        <p>It can fill in the numbers above. If you sketched a house on <a id="agenticbuild-link" href="__AGENTICBUILD__/" target="_blank" rel="noopener">AgenticBuild</a>, it can ask to see it. You choose what AgenticBuild shares.</p>
+        <p id="assistant-status" role="status">Loading the assistant.</p>
+        <div class="questions">
+          <button type="button">Get my house from AgenticBuild and tell me what to prepare.</button>
+          <button type="button">What papers do lenders often ask for?</button>
+        </div>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="panels">
+            <div data-ns-slot="chat"></div>
+            <div class="side"><div data-ns-slot="settings"></div><div data-ns-slot="agents"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="papers-heading">
+        <h2 id="papers-heading">Papers lenders often ask for</h2>
+        <p>Every lender has its own list, so check with yours.</p>
+        <ul id="papers"></ul>
+      </section>
+    </main>
+    <footer class="wrap"><p>For learning only. This isn’t financial advice or an offer of a loan.</p></footer>
+  </body>
+</html>

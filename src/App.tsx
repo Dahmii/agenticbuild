@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { BriefSheet } from './BriefSheet'
 import { SketchBesideChat, Studio } from './sketch/Studio'
 import { planSentence } from './sketch/plan'
+import { loadSiteLinks, saveShareSummary } from './share'
 import { tasteLines } from './sketch/taste'
 import { assistantSketch, sketch, useSketch } from './sketch/store'
 import { Choice, FieldError, TextField } from './fields'
@@ -40,7 +41,8 @@ function askAssistant(question: string) {
 }
 
 function App() {
-  const { plan, plot, onBrief } = useSketch()
+  const { plan, plot, onBrief, past } = useSketch()
+  const [financeUrl, setFinanceUrl] = useState('')
   const [draft] = useState(loadDraft)
   const [brief, setBrief] = useState<Brief>(draft.brief)
   const [step, setStep] = useState(draft.step)
@@ -123,6 +125,10 @@ function App() {
     setErrors({})
     setFinished(true)
   }
+
+  const started = past.length > 0 || onBrief || Boolean(brief.projectType || brief.location || brief.description)
+  useEffect(() => saveShareSummary(brief, plan, plot, started), [brief, plan, plot, started])
+  useEffect(() => { loadSiteLinks().then(links => setFinanceUrl(links?.finance ?? '')) }, [])
 
   // Keep the description we wrote from the sketch up to date, until the visitor edits it.
   const sentence = planSentence(plan, plot)
@@ -220,6 +226,14 @@ function App() {
               </div>
             </div>
             <p className="assistant-note">Your messages, sketch and project details go to the AI provider you connect.</p>
+          </div>
+        </section>
+
+        <section className="share" id="share" aria-labelledby="share-heading">
+          <div className="wrap">
+            <h2 id="share-heading">Use your house on other websites</h2>
+            <p>An assistant on another website can ask to see your house. A window opens here on AgenticBuild, and you tick what to share or say no. Your name, email and phone number are never included.</p>
+            {financeUrl && <a className="button button-quiet" href={financeUrl} target="_blank" rel="noopener">Try it on our finance demo</a>}
           </div>
         </section>
 
