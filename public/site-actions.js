@@ -24,12 +24,14 @@ function page(method) {
   }
 }
 
-const ROOMS = ["living", "dining", "kitchen", "bed1", "bed2", "bed3", "bed4", "bath1", "bath2", "bath3", "toilet", "store", "corridor", "lobby"]
+const ROOM = { type: "string", maxLength: 40, description: "Room id from get_house_sketch, such as kitchen or bed1." }
+const ROOM_TYPES = ["laundry", "study", "prayer", "pantry", "store", "toilet", "bathroom", "bedroom", "lounge", "dining", "kitchen"]
+const COLOURS = ["white", "cream", "sand", "clay", "sage", "sky", "navy", "charcoal"]
 
 export function registerActions(actions) {
   actions.register({
     name: "get_project_brief",
-    description: "Read the visitor's current construction project brief from the live page. Call this whenever the visitor asks what project details have been entered, asks for a summary, or asks a question that depends on their project details. Call it again in every turn that needs current project information. The result includes project type, project name, location, stage, description, requested services, budget, timeline and whether the brief is still in progress or ready for review. It never returns the visitor's name, email address or phone number. Do not infer missing values.",
+    description: "Read the visitor's current project brief from the live page: type, name, location, stage, description, services, budget, timeline and whether it is finished. It never returns their name, email or phone number. Do not infer missing values.",
     effect: "read",
     inputSchema: {
       type: "object",
@@ -41,7 +43,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "get_house_sketch",
-    description: "Read the visitor's current house sketch from the live page: one floor, with the id, name, inside width, depth and area of every room in metres, the house and plot sizes, a rough block count with its basis, and things to check. Call it before you answer any question about the sketch or change it, and again in each new turn, because the visitor can drag walls at any time. Width runs side to side and depth runs back to front. It changes nothing.",
+    description: "Read the visitor's current one-floor sketch: every room's id, name, inside size in metres, wishes, notes and finishes, plus the look, house and plot sizes, a rough block count with its basis, and things to check. Width runs side to side, depth runs back to front.",
     effect: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     execute: page("getHouseSketch"),
@@ -49,12 +51,12 @@ export function registerActions(actions) {
 
   actions.register({
     name: "set_room_size",
-    description: "Change the inside width, depth or both of one room in the visitor's sketch. Neighbouring rooms give or take the space, and the house grows only when they cannot. Returns the new sketch, and reached_exactly: false when a wall could not move far enough. Call it only when the visitor asks for a change. The visitor sees the change at once and can undo it.",
+    description: "Change the inside width, depth or both of one room. Neighbouring rooms give or take the space, and the house grows only when they cannot. Returns what changed, and reached_exactly: false when a wall could not move far enough.",
     effect: "write",
     inputSchema: {
       type: "object",
       properties: {
-        room: { type: "string", enum: ROOMS, description: "The room id from get_house_sketch." },
+        room: ROOM,
         width_m: { type: "number", minimum: 1, maximum: 15, description: "New inside width in metres, side to side. Leave out to keep it." },
         depth_m: { type: "number", minimum: 1, maximum: 15, description: "New inside depth in metres, back to front. Leave out to keep it." },
       },
@@ -66,7 +68,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "start_house_sketch",
-    description: "Replace the visitor's sketch with a new one-floor starter layout for 1 to 4 bedrooms. This drops their wall changes, though they can undo it. Call it only when the visitor asks for a different number of bedrooms or a fresh start. Returns the new sketch.",
+    description: "Replace the sketch with a new starter layout for 1 to 4 bedrooms. This drops added rooms and wall changes, so use it only for a fresh start. To add a bedroom, use add_room.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -81,8 +83,78 @@ export function registerActions(actions) {
   })
 
   actions.register({
+    name: "add_room",
+    description: "Add a room. The page finds a good place with a way in, and makes the house bigger if needed. Use the closest type, and a name for anything else, such as type study with name Gym. Returns where it went and how many other spots there are.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ROOM_TYPES, description: "The closest kind of room." },
+        name: { type: "string", maxLength: 30, description: "The visitor's own name for the room, if it differs from the type." },
+        beside: { type: "string", maxLength: 40, description: "Id of a room it must touch, only if the visitor said so." },
+      },
+      required: ["type"],
+      additionalProperties: false,
+    },
+    execute: page("addRoom"),
+  })
+
+  actions.register({
+    name: "try_another_spot",
+    description: "Move the room that was just added to the next good place.",
+    effect: "write",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: page("tryAnotherSpot"),
+  })
+
+  actions.register({
+    name: "change_room",
+    description: "Change what a room is for or how it should feel. The light wish gives bigger windows and open widens its doorway, and both show in the sketch. quiet, storage and access are saved for the architect. Put other wishes for the room in note.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room: ROOM,
+        use: { type: "string", enum: ROOM_TYPES, description: "New use, such as turning the store into a laundry." },
+        name: { type: "string", maxLength: 30, description: "New name." },
+        wishes: { type: "array", items: { type: "string", enum: ["light", "open", "quiet", "storage", "access"] }, maxItems: 5, description: "Wishes to add." },
+        note: { type: "string", maxLength: 300, description: "Anything else the visitor said about this room, in their words." },
+        floor: { type: "string", enum: ["tiles", "wood", "terrazzo", "stone"], description: "Floor finish." },
+        walls: { type: "string", enum: COLOURS, description: "Closest wall colour." },
+      },
+      required: ["room"],
+      additionalProperties: false,
+    },
+    execute: page("changeRoom"),
+  })
+
+  actions.register({
+    name: "remove_room",
+    description: "Remove a room. The rooms next to it take the space. Refuses when others can only be reached through it.",
+    effect: "write",
+    inputSchema: { type: "object", properties: { room: ROOM }, required: ["room"], additionalProperties: false },
+    execute: page("removeRoom"),
+  })
+
+  actions.register({
+    name: "set_house_style",
+    description: "Set the whole house's look or outside colour, or save a wish the sketch can't show, such as a balcony. A look repaints every room: bright (white, tiles), warm (cream, clay, wood), calm (sage, sky, wood), bold (navy, charcoal, stone).",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        look: { type: "string", enum: ["bright", "warm", "calm", "bold"], description: "The closest look to what the visitor described." },
+        outside: { type: "string", enum: COLOURS, description: "Closest outside wall colour." },
+        wish: { type: "string", maxLength: 300, description: "The wish, in the visitor's words." },
+      },
+      additionalProperties: false,
+    },
+    execute: page("setHouseStyle"),
+  })
+
+  actions.register({
     name: "undo_house_change",
-    description: "Undo the last change to the visitor's sketch, whoever made it. Call it only when the visitor asks to undo or go back. Returns the sketch after the undo.",
+    description: "Undo the last change to the sketch, whoever made it.",
     effect: "write",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     execute: page("undoHouseChange"),

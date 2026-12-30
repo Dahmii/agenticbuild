@@ -1,43 +1,11 @@
 import { useState } from 'react'
-import { Minus, Plus, Redo2, Undo2 } from 'lucide-react'
+import { Redo2, Undo2 } from 'lucide-react'
 import { HouseView } from './HouseView'
+import { Inspector } from './Inspector'
 import { PlanView } from './PlanView'
-import { OUTER, bedroomChoices, facts, insideSize, measure, plots, showArea, showLength } from './plan'
+import { OUTER, bedroomChoices, countBedrooms, facts, plots, showArea, showLength } from './plan'
 import type { PlotId } from './plan'
 import { sketch, useSketch } from './store'
-
-function Stepper({ label, text, onStep }: { label: string; text: string; onStep: (direction: 1 | -1) => void }) {
-  return (
-    <div className="stepper">
-      <span>{label}</span>
-      <button type="button" aria-label={`Less ${label.toLowerCase()}`} onClick={() => onStep(-1)}><Minus size={18} aria-hidden /></button>
-      <output>{text}</output>
-      <button type="button" aria-label={`More ${label.toLowerCase()}`} onClick={() => onStep(1)}><Plus size={18} aria-hidden /></button>
-    </div>
-  )
-}
-
-function RoomEditor() {
-  const { plan, unit, selected } = useSketch()
-  const rect = selected ? measure(plan).rects[selected] : undefined
-  if (!selected || !rect) {
-    return (
-      <div className="readout">
-        <h2>Change a room</h2>
-        <p>Drag any wall by its yellow handle, or select a room to set its size here.</p>
-      </div>
-    )
-  }
-  const size = insideSize(plan, rect)
-  const step = unit === 'm' ? 0.1 : 0.1524 // 10 cm or 6 inches
-  return (
-    <div className="readout">
-      <h2>{plan.rooms[selected].name} <span>{showArea(size.area, unit)}</span></h2>
-      <Stepper label="Width" text={showLength(size.width, unit)} onStep={by => sketch.resize(selected, { width: size.width + by * step })} />
-      <Stepper label="Depth" text={showLength(size.depth, unit)} onStep={by => sketch.resize(selected, { depth: size.depth + by * step })} />
-    </div>
-  )
-}
 
 function PlotPicture({ plot, w, d }: { plot: PlotId; w: number; d: number }) {
   const size = plots[plot]
@@ -51,7 +19,7 @@ function PlotPicture({ plot, w, d }: { plot: PlotId; w: number; d: number }) {
 }
 
 export function Studio({ onUse }: { onUse: () => void }) {
-  const { plan, plot, unit, selected, past, future, change, onBrief } = useSketch()
+  const { plan, plot, unit, selected, past, future, onBrief } = useSketch()
   const [view, setView] = useState<'plan' | '3d'>('plan')
   const numbers = facts(plan, plot)
 
@@ -63,7 +31,7 @@ export function Studio({ onUse }: { onUse: () => void }) {
           <div className="segments">
             {bedroomChoices.map(count => (
               <label key={count}>
-                <input type="radio" name="bedrooms" checked={plan.bedrooms === count} onChange={() => sketch.start(count)} />
+                <input type="radio" name="bedrooms" checked={countBedrooms(plan) === count} onChange={() => sketch.start(count)} />
                 <span>{count}</span>
               </label>
             ))}
@@ -101,11 +69,10 @@ export function Studio({ onUse }: { onUse: () => void }) {
       <div className="stage" data-view={view}>
         <div className="stage-plan"><PlanView plan={plan} unit={unit} selected={selected} interactive label="Floor plan. Move a wall with its handle or the arrow keys." /></div>
         <HouseView plan={plan} plot={plot} selected={selected} />
+        <Inspector />
       </div>
-      <p className="sr-only" role="status">{change?.text}</p>
 
       <div className="readouts">
-        <RoomEditor />
         <div className="readout">
           <h2>{showArea(numbers.floorArea, unit)} <span>floor area</span></h2>
           <dl>

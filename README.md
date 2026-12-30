@@ -19,9 +19,11 @@ The project details are kept in this browser tab only (session storage), so they
 
 ## House sketch
 
-Visitors choose 1 to 4 bedrooms, drag walls on a floor plan and see the same house in 3D. The assistant can read the sketch and change room sizes, and every change can be undone.
+Visitors choose 1 to 4 bedrooms, drag walls on a floor plan and see the same house in 3D. They can add rooms, and the site finds good places for them. They can also choose looks, floors, colours and wishes. The assistant can do all of this from a plain request, and every change can be undone.
 
 - `src/sketch/plan.ts`: starter layouts, wall limits, doors, windows, measurements and checks
+- `src/sketch/rooms.ts`: finds and scores places for new rooms, and removes or reuses rooms
+- `src/sketch/taste.ts`: looks, floors, colours and wishes
 - `src/sketch/store.ts`: the shared sketch, undo, and what the assistant can do
 - `src/sketch/PlanView.tsx` and `scene.ts`: the floor plan and the 3D view (three.js, loaded after the plan)
 

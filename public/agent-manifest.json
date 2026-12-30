@@ -11,9 +11,9 @@
         "agentic-website"
       ],
       "sample_queries": [
-        "Make the sitting room 1 metre wider.",
-        "Which rooms in my sketch look too small?",
-        "Start again with 4 bedrooms.",
+        "Add a laundry room near the kitchen.",
+        "I want the sitting room to feel bright and open.",
+        "Make the main bedroom 1 metre wider.",
         "What information is still missing from my project brief?",
         "Find me a contractor and give me their phone number."
       ]
@@ -75,6 +75,11 @@
       "get_house_sketch",
       "set_room_size",
       "start_house_sketch",
+      "add_room",
+      "try_another_spot",
+      "change_room",
+      "remove_room",
+      "set_house_style",
       "undo_house_change"
     ]
   }

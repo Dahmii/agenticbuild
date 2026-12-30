@@ -1,13 +1,15 @@
 // The 3D view. It draws only when something changes, which saves battery on phones.
 import {
-  AmbientLight, BoxGeometry, BufferGeometry, Color, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group,
+  AmbientLight, BoxGeometry, BufferGeometry, CanvasTexture, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group,
   HemisphereLight, LineBasicMaterial, LineLoop, LineSegments, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera,
-  PlaneGeometry, Raycaster, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer,
+  PlaneGeometry, Raycaster, RepeatWrapping, SRGBColorSpace, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import type { Material, Object3D } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { OUTER, WALL_HEIGHT, draw, plots } from './plan'
-import type { Kind, Plan, PlotId, Rect } from './plan'
+import type { Kind, Plan, PlotId, Rect, Wall } from './plan'
+import { colours, floorOf, floors } from './taste'
+import type { ColourId, FloorId } from './taste'
 
 export type Scene = {
   show: (plan: Plan, plot: PlotId, selected: string | null) => void
@@ -16,8 +18,40 @@ export type Scene = {
   dispose: () => void
 }
 
-const FLOORS: Record<Kind, number> = {
-  bedroom: 0xb98f63, living: 0xc79d6e, dining: 0xc79d6e, kitchen: 0x9fb0ba, bath: 0x86a7bd, store: 0x98a3ab, hall: 0xb9c0c4,
+// Small drawn patterns, so wood looks like boards and tiles look like tiles.
+function floorPattern(id: FloorId): CanvasTexture {
+  const size = 256 // covers 1.2 m
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const pen = canvas.getContext('2d')!
+  pen.fillStyle = floors[id].hex
+  pen.fillRect(0, 0, size, size)
+  if (id === 'wood') {
+    for (let row = 0; row < 8; row++) {
+      pen.fillStyle = `rgb(60 30 10 / ${0.04 + ((row * 5) % 7) * 0.025})`
+      pen.fillRect(0, row * 32, size, 32)
+      pen.fillStyle = 'rgb(50 25 10 / 0.4)'
+      pen.fillRect(0, row * 32, size, 1.5)
+      pen.fillRect((row * 101) % size, row * 32, 1.5, 32)
+    }
+  } else if (id === 'terrazzo') {
+    const chips = ['#8d7d6c', '#f4efe6', '#a8674f', '#6d7a80']
+    for (let i = 0; i < 260; i++) {
+      pen.fillStyle = chips[i % chips.length]
+      pen.beginPath()
+      pen.ellipse((i * 97.3) % size, (i * 57.7 + (i % 13) * 9) % size, 2 + (i % 4), 1.5 + (i % 3), i, 0, Math.PI * 2)
+      pen.fill()
+    }
+  } else {
+    pen.strokeStyle = id === 'stone' ? 'rgb(40 50 56 / 0.55)' : 'rgb(120 108 90 / 0.55)'
+    pen.lineWidth = 3
+    for (const at of [0, size / 2]) { pen.strokeRect(at, -4, size / 2, size + 8); pen.strokeRect(-4, at, size + 8, size / 2) }
+  }
+  const pattern = new CanvasTexture(canvas)
+  pattern.wrapS = pattern.wrapT = RepeatWrapping
+  pattern.colorSpace = SRGBColorSpace
+  pattern.anisotropy = 4
+  return pattern
 }
 
 export function createScene(host: HTMLElement, onSelect: (id: string | null) => void): Scene {
@@ -48,14 +82,18 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 60 })
   scene.add(sun)
 
-  const wallPaint = new MeshLambertMaterial({ color: 0xf1ede4 })
+  const cutWall = new MeshLambertMaterial({ color: 0xfaf7f0 })
+  const paint = Object.fromEntries(Object.entries(colours).map(([id, { hex }]) => [id, new MeshLambertMaterial({ color: hex })])) as Record<ColourId, MeshLambertMaterial>
+  const patterns = Object.fromEntries(Object.keys(floors).map(id => [id, floorPattern(id as FloorId)])) as Record<FloorId, CanvasTexture>
+  const flooring = Object.fromEntries(Object.entries(patterns).map(([id, map]) => [id, new MeshLambertMaterial({ map })])) as Record<FloorId, MeshLambertMaterial>
+  const chosenFloor = new MeshLambertMaterial({ color: 0xffc91f })
   const glass = new MeshLambertMaterial({ color: 0x9fd0ee, transparent: true, opacity: 0.45 })
   const ink = new LineBasicMaterial({ color: 0x2a3c4b })
   const soft = new MeshLambertMaterial({ color: 0xe9eef2 })
   const wood = new MeshLambertMaterial({ color: 0x7d5a3c })
   const ground = new MeshLambertMaterial({ color: 0x27404a })
   const boundary = new LineBasicMaterial({ color: 0x8aa0b0 })
-  const keep = new Set<Material>([wallPaint, glass, ink, soft, wood, ground, boundary])
+  const keep = new Set<Material>([cutWall, glass, ink, soft, wood, ground, boundary, chosenFloor, ...Object.values(paint), ...Object.values(flooring)])
 
   let model = new Group()
   scene.add(model)
@@ -99,6 +137,14 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       box(group, left, left + 0.2, 0.42, 0.8, middle - 1.05, middle + 1.05, soft)
       box(group, left + 1.35, left + 1.95, 0.02, 0.38, middle - 0.5, middle + 0.5, wood)
     }
+    if (kind === 'utility' && w > 1.4 && d > 1.4) {
+      box(group, r.x0 + 0.15, r.x0 + 0.75, 0.02, 0.85, r.y0 + 0.2, r.y0 + 0.8, soft)
+    }
+    if (kind === 'study' && w > 2 && d > 2) {
+      const middle = (r.x0 + r.x1) / 2
+      box(group, middle - 0.6, middle + 0.6, 0.68, 0.74, r.y0 + 0.2, r.y0 + 0.8, wood)
+      box(group, middle - 0.55, middle + 0.55, 0.02, 0.68, r.y0 + 0.22, r.y0 + 0.27, wood, false)
+    }
     if (kind === 'dining' && w > 1.9 && d > 1.9) {
       const [cx, cy] = [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]
       box(group, cx - 0.4, cx + 0.4, 0.68, 0.74, cy - 0.6, cy + 0.6, wood)
@@ -109,7 +155,6 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   const clear = (group: Object3D) => group.traverse(item => {
     if (item instanceof Mesh || item instanceof LineSegments || item instanceof LineLoop) {
       item.geometry.dispose()
-      if (!keep.has(item.material as Material)) (item.material as Material).dispose()
     }
   })
 
@@ -121,36 +166,85 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
 
     for (const [id, r] of Object.entries(rects)) {
       const kind = plan.rooms[id].kind
-      const floor = new Mesh(new PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0), new MeshLambertMaterial({ color: new Color(id === selected ? 0xffc91f : FLOORS[kind]) }))
+      const shape = new PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0)
+      const uv = shape.attributes.uv
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (r.x1 - r.x0) / 1.2, uv.getY(i) * (r.y1 - r.y0) / 1.2)
+      const floor = new Mesh(shape, flooring[floorOf(kind, plan.rooms[id].floor)])
       floor.rotation.x = -Math.PI / 2
       floor.position.set((r.x0 + r.x1) / 2, 0.02, (r.y0 + r.y1) / 2)
       floor.receiveShadow = true
       floor.userData.room = id
       next.add(floor)
+      if (id === selected) {
+        // A yellow edge marks the chosen room and leaves its floor visible.
+        const inset = 0.2
+        const band = 0.09
+        const [x0, x1, y0, y1] = [r.x0 + inset, r.x1 - inset, r.y0 + inset, r.y1 - inset]
+        box(next, x0, x1, 0.02, 0.05, y0, y0 + band, chosenFloor, false)
+        box(next, x0, x1, 0.02, 0.05, y1 - band, y1, chosenFloor, false)
+        box(next, x0, x0 + band, 0.02, 0.05, y0, y1, chosenFloor, false)
+        box(next, x1 - band, x1, 0.02, 0.05, y0, y1, chosenFloor, false)
+      }
       furnish(next, kind, r)
     }
 
+    // Each side of a wall is painted in the colour of the room it faces.
+    const lines: number[] = []
+    const facing = (wall: Wall, middle: number, side: 1 | -1): Material => {
+      const [along, across] = wall.dir === 'x' ? ['y', 'x'] as const : ['x', 'y'] as const
+      const id = Object.keys(rects).find(key => {
+        const r = rects[key]
+        return r[`${along}0`] <= middle && r[`${along}1`] >= middle && Math.abs((side > 0 ? r[`${across}0`] : r[`${across}1`]) - wall.at) < 0.002
+      })
+      return paint[(id ? plan.rooms[id].walls : plan.outside) ?? 'white']
+    }
     for (const wall of walls) {
       const half = wall.thickness / 2
-      const extra = wall.thickness === OUTER ? half : 0
-      const part = (from: number, to: number, low: number, high: number, material: Material = wallPaint, slim = false) => {
+      const corner = wall.thickness === OUTER ? (wall.dir === 'x' ? -half : half) : 0
+      const start = wall.from - corner
+      const end = wall.to + corner
+      const place = (u: number, v: number, z: number): [number, number, number] => wall.dir === 'x' ? [wall.at + v, z, u] : [u, z, wall.at + v]
+      const line = (u0: number, v0: number, z0: number, u1: number, v1: number, z1: number) => lines.push(...place(u0, v0, z0), ...place(u1, v1, z1))
+
+      // Rooms meet at these points, so the paint can change there.
+      const joins = Object.values(rects).flatMap(r => wall.dir === 'x' ? [r.y0, r.y1] : [r.x0, r.x1]).filter(at => at > start + 0.01 && at < end - 0.01)
+      const part = (from: number, to: number, low: number, high: number) => {
         const top = Math.min(high, height)
-        const t = slim ? 0.02 : half
-        if (wall.dir === 'x') box(next, wall.at - t, wall.at + t, low, top, from, to, material, !slim)
-        else box(next, from, to, low, top, wall.at - t, wall.at + t, material, !slim)
+        if (to - from < 0.005 || top - low < 0.005) return
+        const stops = [from, ...[...new Set(joins)].filter(at => at > from + 0.01 && at < to - 0.01).sort((a, b) => a - b), to]
+        for (let i = 1; i < stops.length; i++) {
+          const [u0, u1] = [stops[i - 1], stops[i]]
+          const plus = facing(wall, (u0 + u1) / 2, 1)
+          const minus = facing(wall, (u0 + u1) / 2, -1)
+          const shape = wall.dir === 'x' ? new BoxGeometry(wall.thickness, top - low, u1 - u0) : new BoxGeometry(u1 - u0, top - low, wall.thickness)
+          const mesh = new Mesh(shape, wall.dir === 'x' ? [plus, minus, cutWall, cutWall, cutWall, cutWall] : [cutWall, cutWall, cutWall, cutWall, plus, minus])
+          mesh.position.set(...place((u0 + u1) / 2, 0, (low + top) / 2))
+          mesh.castShadow = mesh.receiveShadow = true
+          next.add(mesh)
+        }
+        for (const v of [-half, half]) {
+          line(from, v, top, to, v, top)
+          line(from, v, low, from, v, top)
+          line(to, v, low, to, v, top)
+        }
       }
-      // Outside walls meet at the corners without doubling up.
-      let from = wall.from + (wall.dir === 'x' && extra ? half : -extra)
-      const end = wall.to + (wall.dir === 'x' && extra ? -half : extra)
+      let from = start
       for (const o of wall.openings) {
         part(from, o.from, 0, WALL_HEIGHT)
         part(o.from, o.to, 0, o.sill)
         part(o.from, o.to, o.top, WALL_HEIGHT)
-        if (o.kind === 'window') part(o.from, o.to, o.sill, o.top, glass, true)
+        const top = Math.min(o.top, height)
+        if (o.kind === 'window' && top > o.sill) {
+          if (wall.dir === 'x') box(next, wall.at - 0.02, wall.at + 0.02, o.sill, top, o.from, o.to, glass, false)
+          else box(next, o.from, o.to, o.sill, top, wall.at - 0.02, wall.at + 0.02, glass, false)
+        }
         from = o.to
       }
       part(from, end, 0, WALL_HEIGHT)
     }
+    const outline = new BufferGeometry()
+    outline.setAttribute('position', new Float32BufferAttribute(lines, 3))
+    next.add(new LineSegments(outline, ink))
 
     // The plot, with the house centred between the sides and set back from the road.
     const size = plots[plot]
@@ -211,7 +305,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
 
   return {
     show(plan, plot, selected) {
-      const resized = shown?.plan.bedrooms !== plan.bedrooms
+      const resized = !shown || Math.abs(Math.hypot(shown.plan.w, shown.plan.d) - Math.hypot(plan.w, plan.d)) > 1.5
       shown = { plan, plot, selected }
       build()
       if (resized) fit()
@@ -235,6 +329,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       controls.dispose()
       clear(model)
       keep.forEach(material => material.dispose())
+      Object.values(patterns).forEach(pattern => pattern.dispose())
       renderer.dispose()
       renderer.domElement.remove()
     },

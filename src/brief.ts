@@ -81,11 +81,12 @@ export function checkStep(brief: Brief, step: number): FieldErrors {
   return errors
 }
 
-export function briefAsText(brief: Brief): string {
+export function briefAsText(brief: Brief, taste: string[] = []): string {
   const rows: [string, string][] = [
     ['Project', brief.projectName || 'Unnamed project'], ['Type', brief.projectType],
     ['Location', brief.location], ['Stage', brief.stage], ['Description', brief.description],
     ['Help needed', brief.services.join(', ')], ['Budget', brief.budget], ['Start', brief.timeline],
+    ['What I’d like', taste.map(line => `\n- ${line}`).join('')],
     ['Contact', [brief.name, brief.email, brief.phone].filter(Boolean).join(', ')],
   ]
   return rows.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join('\n')

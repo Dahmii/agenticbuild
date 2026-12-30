@@ -5,12 +5,18 @@
 // walls move. Positions are in metres from the back-left corner, x across and y towards the
 // road, and are measured to the middle of each wall.
 
-export type Kind = 'bedroom' | 'living' | 'dining' | 'kitchen' | 'bath' | 'store' | 'hall'
+import type { ColourId, FloorId, LookId, WishId } from './taste'
+
+export type Kind = 'bedroom' | 'living' | 'dining' | 'kitchen' | 'bath' | 'store' | 'hall' | 'utility' | 'study'
 export type Dir = 'x' | 'y'
-export type Room = { name: string; kind: Kind; doors: string[] }
+export type Taste = { floor?: FloorId; walls?: ColourId; wishes?: WishId[]; note?: string }
+export type Room = { name: string; kind: Kind; doors: string[] } & Taste
 export type Split = { id: string; dir: Dir; pos: number; a: Node; b: Node }
 export type Node = { room: string } | Split
-export type Plan = { bedrooms: number; w: number; d: number; root: Node; rooms: Record<string, Room> }
+export type Plan = {
+  w: number; d: number; root: Node; rooms: Record<string, Room>
+  look?: LookId; outside?: ColourId; note?: string
+}
 export type Rect = { x0: number; y0: number; x1: number; y1: number }
 
 export const OUTER = 0.225 // 9-inch block
@@ -21,8 +27,9 @@ const BLOCKS_PER_M2 = 10 // a 450 x 225 mm block face
 const MAX_HOUSE = 26
 
 // The smallest each kind of room can be dragged to, wall centre to wall centre.
-const SMALLEST: Record<Kind, number> = {
+export const SMALLEST: Record<Kind, number> = {
   bedroom: 2.7, living: 3.3, dining: 2.2, kitchen: 2.1, bath: 1.3, store: 1.2, hall: 1.1,
+  utility: 1.5, study: 2.2,
 }
 
 export const plots = {
@@ -135,8 +142,10 @@ export const bedroomChoices = Object.keys(starters).map(Number)
 export function starterPlan(bedrooms: number): Plan {
   const { w, d, build, rooms } = starters[bedrooms]
   nextId = 0
-  return { bedrooms, w, d, root: build(0, 0), rooms }
+  return { w, d, root: build(0, 0), rooms }
 }
+
+export const countBedrooms = (plan: Plan) => Object.values(plan.rooms).filter(item => item.kind === 'bedroom').length
 
 /* ---------- Geometry ---------- */
 
@@ -157,7 +166,7 @@ export function measure(plan: Plan): { rects: Record<string, Rect>; splits: Spli
   return { rects, splits }
 }
 
-const near = (a: number, b: number) => Math.abs(a - b) < EPS
+export const near = (a: number, b: number) => Math.abs(a - b) < EPS
 
 // Wall-to-wall size inside the room, which is what people measure.
 export function insideSize(plan: Plan, rect: Rect): { width: number; depth: number; area: number } {
@@ -183,7 +192,7 @@ function highestStart(plan: Plan, node: Node, dir: Dir, end: number): number {
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
-const tidy = (value: number) => Math.round(value * 1000) / 1000
+export const tidy = (value: number) => Math.round(value * 1000) / 1000
 
 function replaceSplit(node: Node, id: string, pos: number): Node {
   if (!isSplit(node)) return node
@@ -232,7 +241,7 @@ function wallsAround(plan: Plan, id: string, dir: Dir): { before?: WallId; after
 }
 
 // Makes the house longer in one direction by pushing every wall from `start` onwards along.
-function stretch(plan: Plan, dir: Dir, start: number, by: number): Plan {
+export function stretch(plan: Plan, dir: Dir, start: number, by: number): Plan {
   const house = dir === 'x' ? plan.w : plan.d
   const extra = tidy(Math.min(by, MAX_HOUSE - house))
   if (extra <= 0) return plan
@@ -271,9 +280,12 @@ export type Opening = {
 }
 export type Wall = { id: WallId; dir: Dir; at: number; from: number; to: number; thickness: number; openings: Opening[] }
 
+// Rooms people walk through to get somewhere else.
 const isWay = (kind: Kind) => kind === 'hall' || kind === 'living' || kind === 'dining'
+const leadsTo = (from: Kind, to: Kind) => isWay(from) || from === 'kitchen'
+  || ((from === 'bedroom' || from === 'study') && (to === 'bath' || to === 'store'))
 
-function sharedWall(a: Rect, b: Rect): { dir: Dir; at: number; from: number; to: number; into: 1 | -1 } | null {
+export function sharedWall(a: Rect, b: Rect): { dir: Dir; at: number; from: number; to: number; into: 1 | -1 } | null {
   const overlap = (dir: Dir, at: number, into: 1 | -1) => {
     const [from, to] = dir === 'x'
       ? [Math.max(a.y0, b.y0), Math.min(a.y1, b.y1)] : [Math.max(a.x0, b.x0), Math.min(a.x1, b.x1)]
@@ -288,32 +300,52 @@ function sharedWall(a: Rect, b: Rect): { dir: Dir; at: number; from: number; to:
 
 export type Drawing = { rects: Record<string, Rect>; walls: Wall[]; noDoor: string[] }
 
+export const touchesOutside = (plan: Plan, r: Rect) => near(r.x0, 0) || near(r.y0, 0) || near(r.x1, plan.w) || near(r.y1, plan.d)
+
 export function draw(plan: Plan): Drawing {
   const { rects, splits } = measure(plan)
   const openings: Opening[] = []
-  const linked = new Set<string>()
-  const noDoor: string[] = []
+  const links: [string, string][] = []
 
   const link = (id: string, target: string): boolean => {
+    if (!rects[target]) return false
     const wall = sharedWall(rects[id], rects[target])
     if (!wall) return false
     const length = wall.to - wall.from
-    const gap = isWay(plan.rooms[id].kind) && isWay(plan.rooms[target].kind)
-    const width = gap ? Math.min(1.8, length - 0.4) : plan.rooms[id].kind === 'bath' ? 0.75 : 0.9
+    const open = plan.rooms[id].wishes?.includes('open') === true
+    const gap = open || (isWay(plan.rooms[id].kind) && isWay(plan.rooms[target].kind))
+    const width = gap ? Math.min(open ? 2.8 : 1.8, length - 0.4) : plan.rooms[id].kind === 'bath' ? 0.75 : 0.9
     const from = gap ? wall.from + (length - width) / 2 : wall.from + Math.min(0.2, (length - width) / 2)
     openings.push({ ...wall, kind: gap ? 'gap' : 'door', from, to: from + width, sill: 0, top: DOOR_HEIGHT })
-    linked.add(id).add(target)
+    links.push([id, target])
     return true
   }
 
-  for (const [id, item] of Object.entries(plan.rooms)) {
-    const made = item.doors.filter(target => link(id, target)).length
-    if (item.doors.length && !made) {
-      // The planned neighbour moved away, so use any room people already walk through.
-      const other = Object.keys(plan.rooms).find(key => key !== id && isWay(plan.rooms[key].kind) && sharedWall(rects[id], rects[key]))
-      if (!other || !link(id, other)) noDoor.push(id)
+  for (const [id, item] of Object.entries(plan.rooms)) item.doors.forEach(target => link(id, target))
+
+  // Walk through the house from the front door, and add a door wherever a room is cut off.
+  const kindOf = (id: string) => plan.rooms[id].kind
+  const reach = () => {
+    const seen = new Set(['living'])
+    for (const from of seen) {
+      for (const [a, b] of links) {
+        const to = a === from ? b : b === from ? a : null
+        if (to && leadsTo(kindOf(from), kindOf(to))) seen.add(to)
+      }
+    }
+    return seen
+  }
+  let reached = reach()
+  const cutOff = () => Object.keys(plan.rooms).filter(id => !reached.has(id))
+  for (let repaired = true; repaired;) {
+    repaired = false
+    for (const id of cutOff()) {
+      const from = [...reached].filter(other => leadsTo(kindOf(other), kindOf(id)) && sharedWall(rects[id], rects[other]))
+      const best = from.find(other => isWay(kindOf(other))) ?? from[0]
+      if (best && link(id, best)) { reached = reach(); repaired = true; break }
     }
   }
+  const noDoor = cutOff()
 
   for (const [id, rect] of Object.entries(rects)) {
     const kind = plan.rooms[id].kind
@@ -324,15 +356,16 @@ export function draw(plan: Plan): Drawing {
     if (near(rect.y1, plan.d)) sides.push(['y', plan.d, rect.x0, rect.x1, -1])
     for (const [dir, at, start, end, into] of sides) {
       let from = start
-      if (kind === 'living' && dir === 'y' && at === plan.d) {
+      if (id === 'living' && dir === 'y' && at === plan.d) {
         openings.push({ kind: 'entrance', dir, at, from: start + 0.4, to: start + 1.6, into, sill: 0, top: DOOR_HEIGHT })
         from = start + 1.7
       }
-      const small = kind === 'bath' || kind === 'store'
-      const width = small ? 0.6 : kind === 'hall' ? 0.7 : Math.min(1.8, end - from - 0.9)
+      const small = kind === 'bath' || kind === 'store' || kind === 'utility'
+      const big = plan.rooms[id].wishes?.includes('light') === true
+      const width = big ? Math.min(3.2, end - from - 0.6) : small ? 0.6 : kind === 'hall' ? 0.7 : Math.min(1.8, end - from - 0.9)
       if (width < 0.6 || end - from < width + 0.4) continue
       const middle = (from + end) / 2
-      openings.push({ kind: 'window', dir, at, from: middle - width / 2, to: middle + width / 2, into, sill: small ? 1.5 : 0.9, top: DOOR_HEIGHT })
+      openings.push({ kind: 'window', dir, at, from: middle - width / 2, to: middle + width / 2, into, sill: big ? 0.3 : small ? 1.5 : 0.9, top: DOOR_HEIGHT })
     }
   }
 
@@ -377,11 +410,12 @@ export function facts(plan: Plan, plotId: PlotId): Facts {
   const checks: string[] = []
   if (sideSpace < 0 || endSpace < 0) checks.push('The house is bigger than the plot.')
   else if (sideSpace < 1.2) checks.push('There is very little space at the sides. Ask about the setback rules in your area.')
-  drawing.noDoor.forEach(id => checks.push(`${plan.rooms[id].name} has no wall long enough for a door.`))
+  drawing.noDoor.forEach(id => checks.push(`There is no way into ${plan.rooms[id].name} yet. Make it longer or move a wall.`))
   for (const [id, rect] of Object.entries(drawing.rects)) {
     const { name, kind } = plan.rooms[id]
-    const outside = near(rect.x0, 0) || near(rect.y0, 0) || near(rect.x1, plan.w) || near(rect.y1, plan.d)
+    const outside = touchesOutside(plan, rect)
     if (kind === 'bath' && !outside) checks.push(`${name} has no outside wall, so it needs an extractor fan or air duct.`)
+    if ((kind === 'bedroom' || kind === 'kitchen') && !outside) checks.push(`${name} has no outside wall, so it can’t have a window.`)
     if (kind === 'bedroom' && insideSize(plan, rect).area < 9) checks.push(`${name} is under 9 m². A double bed and wardrobe will be tight.`)
   }
 
@@ -402,7 +436,18 @@ export function showLength(metres: number, unit: Unit): string {
 }
 export const showArea = (m2: number, unit: Unit) => unit === 'm' ? `${m2.toFixed(m2 < 100 ? 1 : 0)} m²` : `${Math.round(m2 * 10.7639)} ft²`
 
+// Rooms that go beyond the usual ones, such as a laundry.
+export function extraRooms(plan: Plan): string[] {
+  return Object.entries(plan.rooms).filter(([id]) => id.startsWith('new-')).filter(([, r]) => r.kind !== 'bedroom').map(([, r]) => r.name)
+}
+
+export function listWords(words: string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+}
+
 export function planSentence(plan: Plan, plotId: PlotId): string {
   const { floorArea, width, depth } = facts(plan, plotId)
-  return `${plan.bedrooms}-bedroom bungalow, about ${Math.round(floorArea)} m² (${width.toFixed(1)} × ${depth.toFixed(1)} m), on a ${plots[plotId].label} plot.`
+  const extras = extraRooms(plan).map(name => name.toLowerCase())
+  const extra = extras.length ? ` with ${listWords(extras)}` : ''
+  return `${countBedrooms(plan)}-bedroom bungalow${extra}, about ${Math.round(floorArea)} m² (${width.toFixed(1)} × ${depth.toFixed(1)} m), on a ${plots[plotId].label} plot.`
 }

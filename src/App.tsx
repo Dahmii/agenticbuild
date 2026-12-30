@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { BriefSheet } from './BriefSheet'
 import { SketchBesideChat, Studio } from './sketch/Studio'
 import { planSentence } from './sketch/plan'
+import { tasteLines } from './sketch/taste'
 import { assistantSketch, sketch, useSketch } from './sketch/store'
 import { Choice, FieldError, TextField } from './fields'
 import {
@@ -15,8 +16,8 @@ import type { Brief, FieldErrors, Project } from './brief'
 const steps = ['Basics', 'Scope', 'Budget and time', 'Contact']
 
 const questions = [
-  'Make the sitting room 1 metre wider.',
-  'Which rooms look too small?',
+  'Add a laundry room near the kitchen.',
+  'I want the sitting room to feel bright and open.',
   'What is still missing from my brief?',
 ]
 
@@ -158,7 +159,7 @@ function App() {
 
   const copyBrief = async () => {
     try {
-      await navigator.clipboard.writeText(briefAsText(brief))
+      await navigator.clipboard.writeText(briefAsText(brief, onBrief ? tasteLines(plan) : []))
       setCopied('Brief copied')
     } catch {
       setCopied('Copying is blocked in this browser. Use Print or save as PDF.')
@@ -191,7 +192,7 @@ function App() {
       <main id="top">
         <section className="intro wrap">
           <h1>See your house before you build it</h1>
-          <p>Pick your bedrooms, drag the walls and turn it round in 3D. When it feels right, take the sketch to an architect.</p>
+          <p>Add rooms, move walls and pick a look you love. Then show it to an architect.</p>
         </section>
 
         <Studio onUse={useSketchOnBrief} />
@@ -200,8 +201,8 @@ function App() {
         <section className="assistant" id="assistant" aria-labelledby="assistant-heading">
           <div className="wrap">
             <div className="assistant-intro">
-              <h2 id="assistant-heading">Ask for a change</h2>
-              <p>The assistant can read your sketch and your brief, and move walls for you. You can undo anything it changes. It can’t see your contact details or contact anyone.</p>
+              <h2 id="assistant-heading">Just say what you want</h2>
+              <p>Describe the house you’d like and the assistant changes the sketch for you. You can undo anything it does. It can’t see your contact details or contact anyone.</p>
               <p id="assistant-status" role="status">Loading the assistant. You can keep working on your sketch.</p>
             </div>
             <div className="questions" aria-label="Questions to try">

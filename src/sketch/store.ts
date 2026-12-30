@@ -2,12 +2,18 @@
 // actions all change the same plan through the same functions.
 import { useSyncExternalStore } from 'react'
 import {
-  bedroomChoices, draw, facts, insideSize, measure, moveWall, planSentence, plots, resizeRoom, starterPlan, wallPosition,
+  bedroomChoices, countBedrooms, facts, insideSize, measure, moveWall, planSentence, plots, resizeRoom, starterPlan, wallPosition,
 } from './plan'
-import type { Plan, PlotId, Unit, WallId } from './plan'
+import type { Plan, PlotId, Room, Unit, WallId } from './plan'
+import { findSpots, neighbours, removeRoom, roomTypeIds, roomTypes, useRoomAs } from './rooms'
+import type { RoomTypeId, Spot } from './rooms'
+import { applyLook, colours, floors, lookIds, looks, wishesFor } from './taste'
+import type { ColourId, FloorId, LookId, WishId } from './taste'
 
 type Snapshot = { plan: Plan; plot: PlotId }
 export type Change = { text: string; by: 'visitor' | 'assistant'; key: number }
+// The places a new room could go, kept until the visitor changes something else.
+export type Placement = { id: string; before: Snapshot; spots: Spot[]; at: number }
 export type SketchState = Snapshot & {
   unit: Unit
   onBrief: boolean
@@ -15,14 +21,15 @@ export type SketchState = Snapshot & {
   past: Snapshot[]
   future: Snapshot[]
   change: Change | null
+  placement: Placement | null
 }
 
 // Bump the number when starter layouts or wall ids change, so old saved sketches are ignored.
-const KEY = 'agenticbuild:sketch:1'
+const KEY = 'agenticbuild:sketch:2'
 
 function load(): SketchState {
   const fresh: SketchState = {
-    plan: starterPlan(3), plot: '50x100', unit: 'm', onBrief: false, selected: null, past: [], future: [], change: null,
+    plan: starterPlan(3), plot: '50x100', unit: 'm', onBrief: false, selected: null, past: [], future: [], change: null, placement: null,
   }
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? 'null')
@@ -58,8 +65,24 @@ export const useSketch = () => useSyncExternalStore(
 )
 
 function record(before: Snapshot, next: Partial<SketchState>, text: string, by: Change['by']) {
-  set({ ...next, past: [...state.past, before].slice(-60), future: [], change: { text, by, key: ++changes } })
+  set({ placement: null, ...next, past: [...state.past, before].slice(-60), future: [], change: { text, by, key: ++changes } })
 }
+
+// A new layout keeps the look and wishes for the whole house.
+function newLayout(bedrooms: number): Plan {
+  const { look, outside, note } = state.plan
+  const plan = starterPlan(bedrooms)
+  return { ...(look ? applyLook(plan, look) : plan), outside, note }
+}
+
+const placed = (spot: Spot) => {
+  const grew = Math.round(spot.grew)
+  return `${spot.plan.rooms[spot.id].name} added beside ${spot.beside}. ${grew ? `The house grew by ${grew} m².` : 'The house stayed the same size.'}`
+}
+
+export type RoomTaste = Partial<Pick<Room, 'name' | 'floor' | 'walls' | 'wishes' | 'note'>>
+export type HouseTaste = Partial<Pick<Plan, 'outside' | 'note'>>
+
 const now = (): Snapshot => ({ plan: state.plan, plot: state.plot })
 
 /* ---------- What the visitor and the assistant can do ---------- */
@@ -75,7 +98,7 @@ export const sketch = {
   },
 
   start(bedrooms: number, by: Change['by'] = 'visitor') {
-    record(now(), { plan: starterPlan(bedrooms), selected: null }, `New ${bedrooms}-bedroom layout`, by)
+    record(now(), { plan: newLayout(bedrooms), selected: null }, `New ${bedrooms}-bedroom layout`, by)
   },
 
   // A drag shows every step but adds one undo step, when the wall is let go.
@@ -97,19 +120,66 @@ export const sketch = {
     record(now(), { plan, selected: id }, text, by)
   },
 
+  add(type: RoomTypeId, options: { beside?: string; name?: string } = {}, by: Change['by'] = 'visitor'): boolean {
+    const before = now()
+    const spots = findSpots(state.plan, type, state.plot, options)
+    if (!spots.length) {
+      set({ change: { text: `There’s no good place for ${roomTypes[type].name.toLowerCase()} here. Make a room bigger, or remove one first.`, by, key: ++changes } })
+      return false
+    }
+    record(before, { plan: spots[0].plan, selected: spots[0].id, placement: { id: spots[0].id, before, spots, at: 0 } }, placed(spots[0]), by)
+    return true
+  },
+
+  // Swaps in the next place without adding an undo step, so one undo removes the room.
+  tryAnotherSpot(by: Change['by'] = 'visitor'): boolean {
+    const { placement } = state
+    if (!placement || placement.spots.length < 2) return false
+    const at = (placement.at + 1) % placement.spots.length
+    const spot = placement.spots[at]
+    set({ plan: spot.plan, selected: spot.id, placement: { ...placement, at }, change: { text: placed(spot), by, key: ++changes } })
+    return true
+  },
+
+  // These return a reason when the change would leave a house that doesn't work.
+  remove(id: string, by: Change['by'] = 'visitor'): string | null {
+    const result = removeRoom(state.plan, id)
+    if ('reason' in result) { set({ change: { text: result.reason, by, key: ++changes } }); return result.reason }
+    record(now(), { plan: result.plan, selected: null }, `${state.plan.rooms[id].name} removed`, by)
+    return null
+  },
+  useAs(id: string, type: RoomTypeId, name?: string, by: Change['by'] = 'visitor'): string | null {
+    const result = useRoomAs(state.plan, id, type, name)
+    if ('reason' in result) { set({ change: { text: result.reason, by, key: ++changes } }); return result.reason }
+    record(now(), { plan: result.plan, selected: id }, `${state.plan.rooms[id].name} is now ${result.plan.rooms[id].name}`, by)
+    return null
+  },
+
+  tasteRoom(id: string, taste: RoomTaste, by: Change['by'] = 'visitor') {
+    const { plan } = state
+    const room = { ...plan.rooms[id], ...taste }
+    record(now(), { plan: { ...plan, rooms: { ...plan.rooms, [id]: room } }, selected: id }, `${room.name} updated`, by)
+  },
+  tasteHouse(taste: HouseTaste, by: Change['by'] = 'visitor') {
+    record(now(), { plan: { ...state.plan, ...taste } }, 'Your wishes are saved', by)
+  },
+  setLook(look: LookId, by: Change['by'] = 'visitor') {
+    record(now(), { plan: applyLook(state.plan, look) }, `Look changed to ${looks[look].name.toLowerCase()}`, by)
+  },
+
   undo(by: Change['by'] = 'visitor') {
     const last = state.past.at(-1)
     if (!last) return false
     set({
       ...last, past: state.past.slice(0, -1), future: [now(), ...state.future],
       selected: state.selected && last.plan.rooms[state.selected] ? state.selected : null,
-      change: { text: 'Last change undone', by, key: ++changes },
+      change: { text: 'Last change undone', by, key: ++changes }, placement: null,
     })
     return true
   },
   redo() {
     const [next, ...rest] = state.future
-    if (next) set({ ...next, past: [...state.past, now()], future: rest, selected: null, change: null })
+    if (next) set({ ...next, past: [...state.past, now()], future: rest, selected: null, change: null, placement: null })
   },
 }
 
@@ -117,20 +187,28 @@ export const sketch = {
 
 const round = (value: number, places = 1) => Number(value.toFixed(places))
 
+const describeRoom = (plan: Plan, id: string) => {
+  const size = insideSize(plan, measure(plan).rects[id])
+  const { name, wishes: wants, note, floor, walls } = plan.rooms[id]
+  return {
+    id, name, width_m: round(size.width), depth_m: round(size.depth), area_m2: round(size.area),
+    ...(wants?.length ? { wishes: wants } : {}), ...(note ? { visitor_note: note } : {}), ...(floor ? { floor } : {}), ...(walls ? { walls } : {}),
+  }
+}
+
 export function describeSketch() {
   const { plan, plot, past } = state
   const numbers = facts(plan, plot)
-  const { rects } = measure(plan)
   return {
     summary: planSentence(plan, plot),
     floors: 1,
-    bedrooms: plan.bedrooms,
+    bedrooms: countBedrooms(plan),
     house: { width_m: round(numbers.width), depth_m: round(numbers.depth), floor_area_m2: round(numbers.floorArea) },
     plot: { size: plots[plot].label, covered_percent: Math.round(numbers.covered * 100), space_each_side_m: round(numbers.sideSpace), space_front_and_back_m: round(numbers.endSpace) },
-    rooms: Object.entries(rects).map(([id, rect]) => {
-      const size = insideSize(plan, rect)
-      return { id, name: plan.rooms[id].name, width_m: round(size.width), depth_m: round(size.depth), area_m2: round(size.area) }
-    }),
+    rooms: Object.keys(plan.rooms).map(id => describeRoom(plan, id)),
+    look: plan.look ? looks[plan.look].name : 'not chosen',
+    outside_walls: plan.outside ? colours[plan.outside].name : 'not chosen',
+    visitor_wishes: plan.note ?? '',
     rough_block_count: {
       nine_inch: numbers.outerBlocks, six_inch: numbers.innerBlocks,
       basis: '3 m high walls, 10 blocks per square metre, openings taken out, no waste, foundation or fence',
@@ -142,28 +220,110 @@ export function describeSketch() {
 }
 
 type Refusal = { ok: false; reason: string; field?: string }
-type Done = { ok: true; changed: string; sketch: ReturnType<typeof describeSketch> }
+type Done = { ok: true; changed: string } & Record<string, unknown>
 const refuse = (reason: string, field?: string): Refusal => ({ ok: false, reason, field })
-const done = (): Done => ({ ok: true, changed: state.change?.text ?? '', sketch: describeSketch() })
+
+// Reports only what changed. Free AI plans limit how much text they can read each minute.
+function done(before: Plan, extra: object = {}): Done {
+  const { plan, plot, change } = state
+  const numbers = facts(plan, plot)
+  const rooms = Object.keys(plan.rooms).filter(id =>
+    !before.rooms[id] || JSON.stringify(describeRoom(before, id)) !== JSON.stringify(describeRoom(plan, id)))
+  return {
+    ok: true, changed: change?.text ?? '', rooms_that_changed: rooms.map(id => describeRoom(plan, id)),
+    house_area_m2: round(numbers.floorArea), house_area_before_m2: round(facts(before, plot).floorArea), things_to_check: numbers.checks, ...extra,
+  }
+}
+
+const noRoom = (room: string) => refuse(`This sketch has no "${room}". Rooms: ${Object.entries(state.plan.rooms).map(([id, r]) => `${id} (${r.name})`).join(', ')}.`, 'room')
+const has = (room: string) => Object.hasOwn(state.plan.rooms, room)
+const isType = (type: string): type is RoomTypeId => (roomTypeIds as string[]).includes(type)
+const joinNotes = (old: string | undefined, added: string) => [old, added.trim()].filter(Boolean).join(old?.endsWith('.') ? ' ' : '. ').slice(0, 600)
 
 export const assistantSketch = {
   getHouseSketch: () => ({ ok: true as const, ...describeSketch() }),
 
   startHouseSketch({ bedrooms, plot }: { bedrooms: number; plot?: string }): Refusal | Done {
-    if (!bedroomChoices.includes(bedrooms)) return refuse(`Choose ${bedroomChoices[0]} to ${bedroomChoices.at(-1)} bedrooms.`, 'bedrooms')
+    if (!bedroomChoices.includes(bedrooms)) return refuse(`Starter layouts have ${bedroomChoices[0]} to ${bedroomChoices.at(-1)} bedrooms. Start with one of those, then add bedrooms.`, 'bedrooms')
     if (plot && !(plot in plots)) return refuse(`Choose a plot from ${Object.keys(plots).join(', ')}.`, 'plot')
-    record(now(), { plan: starterPlan(bedrooms), plot: (plot as PlotId) ?? state.plot, selected: null }, `New ${bedrooms}-bedroom layout`, 'assistant')
-    return done()
+    const before = state.plan
+    record(now(), { plan: newLayout(bedrooms), plot: (plot as PlotId) ?? state.plot, selected: null }, `New ${bedrooms}-bedroom layout`, 'assistant')
+    return done(before)
   },
 
-  setRoomSize({ room, width_m, depth_m }: { room: string; width_m?: number; depth_m?: number }): Refusal | (Done & { asked_for: object; reached_exactly: boolean }) {
-    if (!state.plan.rooms[room]) return refuse(`This sketch has no "${room}". Rooms: ${Object.keys(state.plan.rooms).join(', ')}.`, 'room')
+  setRoomSize({ room, width_m, depth_m }: { room: string; width_m?: number; depth_m?: number }): Refusal | Done {
+    if (!has(room)) return noRoom(room)
     if (width_m === undefined && depth_m === undefined) return refuse('Give a width, a depth or both.', 'width_m')
+    const before = state.plan
     sketch.resize(room, { width: width_m, depth: depth_m }, 'assistant')
-    const size = insideSize(state.plan, draw(state.plan).rects[room])
+    const size = insideSize(state.plan, measure(state.plan).rects[room])
     const reached = (asked: number | undefined, got: number) => asked === undefined || Math.abs(asked - got) < 0.06
-    return { ...done(), asked_for: { width_m, depth_m }, reached_exactly: reached(width_m, size.width) && reached(depth_m, size.depth) }
+    return done(before, { asked_for: { width_m, depth_m }, reached_exactly: reached(width_m, size.width) && reached(depth_m, size.depth) })
   },
 
-  undoHouseChange: (): Refusal | Done => (sketch.undo('assistant') ? done() : refuse('There is nothing to undo.')),
+  addRoom({ type, name, beside }: { type: string; name?: string; beside?: string }): Refusal | Done {
+    if (!isType(type)) return refuse(`Choose a type from ${roomTypeIds.join(', ')}. Use the closest one and give a name.`, 'type')
+    if (beside && !has(beside)) return noRoom(beside)
+    const before = state.plan
+    if (!sketch.add(type, { name, beside }, 'assistant')) return refuse(state.change?.text ?? 'There is no good place for it.')
+    const { placement, plan } = state
+    return done(before, {
+      new_room: placement?.id, next_to: placement ? neighbours(plan, placement.id).map(id => plan.rooms[id].name) : [],
+      other_spots: (placement?.spots.length ?? 1) - 1,
+    })
+  },
+
+  tryAnotherSpot(): Refusal | Done {
+    const before = state.placement?.before.plan
+    if (!before || !sketch.tryAnotherSpot('assistant')) return refuse('There is no other spot to try. This works just after a room is added.')
+    return done(before, { new_room: state.placement?.id })
+  },
+
+  changeRoom({ room, use, name, wishes: wants, note, floor, walls }: { room: string; use?: string; name?: string; wishes?: string[]; note?: string; floor?: string; walls?: string }): Refusal | Done {
+    if (!has(room)) return noRoom(room)
+    if (use !== undefined && !isType(use)) return refuse(`Choose a use from ${roomTypeIds.join(', ')}.`, 'use')
+    if (floor && !(floor in floors)) return refuse(`Choose a floor from ${Object.keys(floors).join(', ')}.`, 'floor')
+    if (walls && !(walls in colours)) return refuse(`Choose a wall colour from ${Object.keys(colours).join(', ')}.`, 'walls')
+    const before = state.plan
+    if (use) {
+      const reason = sketch.useAs(room, use, name, 'assistant')
+      if (reason) return refuse(reason, 'use')
+    }
+    const current = state.plan.rooms[room]
+    const allowed = wishesFor(current.kind)
+    const unknown = wants?.filter(wish => !(allowed as string[]).includes(wish)) ?? []
+    if (unknown.length && !use) return refuse(`Wishes for this room can be ${allowed.join(', ')}. Put anything else in note.`, 'wishes')
+    const taste: RoomTaste = {
+      ...(name?.trim() && !use ? { name: name.trim() } : {}),
+      ...(wants ? { wishes: [...new Set([...(current.wishes ?? []), ...wants.filter(wish => (allowed as string[]).includes(wish)) as WishId[]])] } : {}),
+      ...(note?.trim() ? { note: joinNotes(current.note, note) } : {}),
+      ...(floor ? { floor: floor as FloorId } : {}), ...(walls ? { walls: walls as ColourId } : {}),
+    }
+    if (Object.keys(taste).length) sketch.tasteRoom(room, taste, 'assistant')
+    else if (!use) return refuse('Say what to change about the room.')
+    return done(before)
+  },
+
+  removeRoom({ room }: { room: string }): Refusal | Done {
+    if (!has(room)) return noRoom(room)
+    const before = state.plan
+    const reason = sketch.remove(room, 'assistant')
+    return reason ? refuse(reason, 'room') : done(before)
+  },
+
+  setHouseStyle({ look, outside, wish }: { look?: string; outside?: string; wish?: string }): Refusal | Done {
+    if (look && !(lookIds as string[]).includes(look)) return refuse(`Choose a look from ${lookIds.join(', ')}.`, 'look')
+    if (outside && !(outside in colours)) return refuse(`Choose a colour from ${Object.keys(colours).join(', ')}.`, 'outside')
+    if (!look && !outside && !wish?.trim()) return refuse('Give a look, an outside colour or a wish.')
+    if (look) sketch.setLook(look as LookId, 'assistant')
+    if (outside || wish?.trim()) {
+      sketch.tasteHouse({ ...(outside ? { outside: outside as ColourId } : {}), ...(wish?.trim() ? { note: joinNotes(state.plan.note, wish) } : {}) }, 'assistant')
+    }
+    return { ok: true, changed: 'House style saved', look: state.plan.look ?? 'not chosen', outside_walls: state.plan.outside ?? 'not chosen', visitor_wishes: state.plan.note ?? '' }
+  },
+
+  undoHouseChange(): Refusal | Done {
+    const before = state.plan
+    return sketch.undo('assistant') ? done(before) : refuse('There is nothing to undo.')
+  },
 }

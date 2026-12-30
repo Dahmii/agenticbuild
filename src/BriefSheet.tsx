@@ -1,7 +1,8 @@
 import type { Brief } from './brief'
 import { PlanView } from './sketch/PlanView'
-import { facts, showArea } from './sketch/plan'
+import { countBedrooms, facts, showArea } from './sketch/plan'
 import { useSketch } from './sketch/store'
+import { tasteLines } from './sketch/taste'
 
 type Cell = { label: string; value: string; step: number; wide?: boolean; optional?: boolean }
 
@@ -9,6 +10,7 @@ type Cell = { label: string; value: string; step: number; wide?: boolean; option
 // Unanswered cells are hatched, and each cell opens the question that fills it.
 export function BriefSheet({ brief, onEdit }: { brief: Brief; onEdit: (step: number) => void }) {
   const { plan, plot, unit, onBrief } = useSketch()
+  const taste = tasteLines(plan)
   const contact = [brief.name, brief.email, brief.phone].map(x => x.trim()).filter(Boolean).join('\n')
   const cells: Cell[] = [
     { label: 'Type', value: brief.projectType, step: 0 },
@@ -45,11 +47,17 @@ export function BriefSheet({ brief, onEdit }: { brief: Brief; onEdit: (step: num
           <PlanView plan={plan} unit={unit} label="House sketch on the brief" />
           <figcaption>
             <span className="sheet-label">House sketch</span>
-            <strong>{plan.bedrooms} {plan.bedrooms === 1 ? 'bedroom' : 'bedrooms'}, {showArea(facts(plan, plot).floorArea, unit)}</strong>
+            <strong>{countBedrooms(plan)} {countBedrooms(plan) === 1 ? 'bedroom' : 'bedrooms'}, {showArea(facts(plan, plot).floorArea, unit)}</strong>
             <span>For discussion. Not a building plan.</span>
             <a className="screen-only" href="#sketch">Change the sketch</a>
           </figcaption>
         </figure>
+      )}
+      {onBrief && taste.length > 0 && (
+        <div className="sheet-taste">
+          <span className="sheet-label">What I’d like</span>
+          <ul>{taste.map(line => <li key={line}>{line}</li>)}</ul>
+        </div>
       )}
       <p className="sheet-count">
         {answered === required.length ? 'All answered' : `${answered} of ${required.length} answered`}
