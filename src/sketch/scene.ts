@@ -1,7 +1,7 @@
 // The 3D view. It draws only when something changes, which saves battery on phones.
 import {
   AmbientLight, BoxGeometry, BufferGeometry, CanvasTexture, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group,
-  HemisphereLight, LineBasicMaterial, LineLoop, LineSegments, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera,
+  HemisphereLight, LineBasicMaterial, LineLoop, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera,
   PlaneGeometry, Raycaster, RepeatWrapping, SRGBColorSpace, Scene as ThreeScene, Vector2, Vector3, WebGLRenderer, Color, Plane, ShadowMaterial, Spherical,
 } from 'three'
 import type { Material, Object3D } from 'three'
@@ -14,11 +14,21 @@ import type { ColourId, FloorId } from './taste'
 const SLAB = 0.15
 const STOREY = WALL_HEIGHT + SLAB
 
+// One moment between the flat drawing and the 3D house. Both animations are made of these.
+export type View = {
+  drawn: number // 0 to 1: how much of the plan is drawn, from left to right
+  up: number // 0 is a flat drawing, 1 is the finished house
+  x: number; y: number; z: number // where the camera looks, from the middle of the house
+  distance: number; phi: number; theta: number
+}
+
 export type Scene = {
   show: (plan: Plan, plot: PlotId, selected: string | null) => void
   setHeight: (height: number) => void
   raise: (height: number) => void
   play: () => void
+  pose: (view: View) => void
+  project: (x: number, z: number) => [number, number]
   dispose: () => void
 }
 
@@ -90,15 +100,28 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   const paint = Object.fromEntries(Object.entries(colours).map(([id, { hex }]) => [id, new MeshLambertMaterial({ color: hex })])) as Record<ColourId, MeshLambertMaterial>
   const patterns = Object.fromEntries(Object.keys(floors).map(id => [id, floorPattern(id as FloorId)])) as Record<FloorId, CanvasTexture>
   const flooring = Object.fromEntries(Object.entries(patterns).map(([id, map]) => [id, new MeshLambertMaterial({ map })])) as Record<FloorId, MeshLambertMaterial>
+  const slab = new MeshLambertMaterial({ color: 0xfaf7f0 })
   const chosenFloor = new MeshLambertMaterial({ color: 0xffc91f })
   const glass = new MeshLambertMaterial({ color: 0x9fd0ee, transparent: true, opacity: 0.45 })
   const ink = new LineBasicMaterial({ color: 0x2a3c4b })
   const soft = new MeshLambertMaterial({ color: 0xe9eef2 })
   const wood = new MeshLambertMaterial({ color: 0x7d5a3c })
   const ground = new MeshLambertMaterial({ color: 0x27404a })
-  const boundary = new LineBasicMaterial({ color: 0x8aa0b0 })
+  const boundary = new LineBasicMaterial({ color: 0x8aa0b0, transparent: true })
+  const highlight = new MeshBasicMaterial({ color: 0x24508f })
   const shade = new ShadowMaterial({ opacity: 0.45 })
-  const keep = new Set<Material>([shade, cutWall, glass, ink, soft, wood, ground, boundary, chosenFloor, ...Object.values(paint), ...Object.values(flooring)])
+  const keep = new Set<Material>([shade, highlight, slab, cutWall, glass, ink, soft, wood, ground, boundary, chosenFloor, ...Object.values(paint), ...Object.values(flooring)])
+
+  // In the flat drawing every surface is the colour of the paper, except wall tops and windows.
+  const paper = new Color(0x0f1a24)
+  const drawing = new Map([[cutWall, new Color(0xe3ebf0)], [glass, new Color(0x93c0ff)]])
+  const surfaces = [...keep].filter(material => material instanceof MeshLambertMaterial).map(material => {
+    material.polygonOffset = true // keeps the lines in front of the surfaces they edge
+    material.polygonOffsetFactor = material.polygonOffsetUnits = 1
+    return { material, colour: material.color.clone(), flat: drawing.get(material) ?? paper }
+  })
+  const [chalk, pen] = [new Color(0x8aa0b0), new Color(0x2a3c4b)]
+  const sweep = new Plane(new Vector3(-1, 0, 0), 0)
 
   let model = new Group()
   scene.add(model)
@@ -106,6 +129,8 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
   let height = 0.2
   let queued = 0
   let raising = 0
+  let rise = 1
+  let posed = false // the opening page sets the camera itself
 
   const render = () => { queued = 0; renderer.render(scene, camera) }
   const ask = () => { if (!queued) queued = requestAnimationFrame(render) }
@@ -196,6 +221,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     })
     addPlot(house, plan, plot)
     house.position.set(-plan.w / 2, 0, -plan.d / 2)
+    house.scale.y = rise
     scene.remove(model)
     clear(model)
     model = house
@@ -213,7 +239,7 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
         if (plan.level === 0) steps(next, r)
         if (plan.level === 1) continue // open to the stairs below
       }
-      if (plan.level === 1) box(next, r.x0, r.x1, -SLAB, 0, r.y0, r.y1, cutWall, false)
+      if (plan.level === 1) box(next, r.x0, r.x1, -SLAB, 0, r.y0, r.y1, slab, false)
       const shape = new PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0)
       const uv = shape.attributes.uv
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (r.x1 - r.x0) / 1.2, uv.getY(i) * (r.y1 - r.y0) / 1.2)
@@ -223,7 +249,12 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       floor.receiveShadow = true
       if (pick) floor.userData.room = id
       next.add(floor)
-      if (id === selected) {
+      if (bare && id === selected) {
+        const lit = new Mesh(new PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0), highlight)
+        lit.rotation.x = -Math.PI / 2
+        lit.position.set((r.x0 + r.x1) / 2, 0.3, (r.y0 + r.y1) / 2)
+        next.add(lit)
+      } else if (id === selected) {
         // A yellow edge marks the chosen room and leaves its floor visible.
         const inset = 0.2
         const band = 0.09
@@ -334,18 +365,38 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
     renderer.setSize(w, h)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    if (shown) {
+    if (shown && !posed) {
       const span = Math.hypot(shown.plan.w, shown.plan.d) * 1.75 + shown.plan.level * 5
       controls.target.y = shown.plan.level * 2.2
       const distance = span / Math.min(1, camera.aspect * 0.92)
       if (Math.abs(distance - fitted) > 0.5) { fitted = distance; camera.position.sub(controls.target).setLength(distance).add(controls.target) }
     }
-    controls.update()
+    if (!posed) controls.update()
     ask()
   }
   const watch = new ResizeObserver(fit)
   watch.observe(host)
   controls.addEventListener('change', ask)
+
+  const pose = ({ drawn, up, x, y, z, distance, phi, theta }: View) => {
+    for (const { material, colour, flat } of surfaces) {
+      material.color.copy(colour).multiplyScalar(up)
+      material.emissive.copy(flat).multiplyScalar(1 - up)
+    }
+    ink.color.lerpColors(chalk, pen, up)
+    boundary.opacity = up
+    shade.opacity = 0.45 * up
+    const edge = Math.hypot(shown?.plan.w ?? 12, shown?.plan.d ?? 12) / 2 + 1
+    sweep.constant = -edge + drawn * edge * 2
+    renderer.clippingPlanes = drawn < 1 ? [sweep] : []
+    rise = 0.02 + 0.98 * up
+    model.scale.y = rise
+    const target = new Vector3(x, y, z)
+    camera.position.setFromSphericalCoords(distance, Math.max(phi, 0.001), theta).add(target)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+    render()
+  }
 
   // A click selects a room. A drag turns the house.
   let down: Vector2 | null = null
@@ -384,43 +435,34 @@ export function createScene(host: HTMLElement, onSelect: (id: string | null) => 
       }
       raising = requestAnimationFrame(step)
     },
-    // Draws the plan from above as white lines, then turns it and raises the walls.
+    // Draws the plan from above, then turns it and raises the walls.
     play() {
       cancelAnimationFrame(raising)
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      const solid = [...keep].filter(material => material !== ink && material !== boundary) as Material[]
-      const opacity = new Map(solid.map(material => [material, material === shade ? 0.45 : material === glass ? 0.45 : 1]))
-      const [white, dark] = [new Color(0xeef3f6), new Color(0x2a3c4b)]
       const end = new Spherical().setFromVector3(new Vector3(13, 21, 23))
-      const sweep = new Plane(new Vector3(-1, 0, 0), 0)
-      const edge = Math.hypot(shown?.plan.w ?? 12, shown?.plan.d ?? 12) / 2 + 1
       let last = 0
       let played = 0
-      let seeThrough = false
       controls.enabled = false
       const step = (time: number) => {
         // A slow computer plays it slower instead of skipping to the end.
         played += last ? Math.min(time - last, 60) : 0
         last = time
-        const drawn = Math.min(played / 1500, 1)
         const t = Math.min(Math.max((played - 1800) / 1900, 0), 1)
         const up = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
-        if (seeThrough !== up < 1) {
-          seeThrough = up < 1
-          solid.forEach(material => { material.transparent = seeThrough || material === glass || material === shade; material.depthWrite = !seeThrough; material.needsUpdate = true })
-        }
-        solid.forEach(material => { material.opacity = opacity.get(material)! * up })
-        ink.color.lerpColors(white, dark, up)
-        sweep.constant = -edge + drawn * edge * 2
-        renderer.clippingPlanes = drawn < 1 ? [sweep] : []
-        model.scale.y = 0.004 + 0.996 * up
-        camera.position.setFromSphericalCoords(fitted || 40, 0.001 + (end.phi - 0.001) * up, end.theta * up).add(controls.target)
-        camera.lookAt(controls.target)
-        ask()
+        pose({ drawn: Math.min(played / 1500, 1), up, ...controls.target, distance: fitted || 40, phi: end.phi * up, theta: end.theta * up })
         if (t < 1) raising = requestAnimationFrame(step)
         else { controls.enabled = true; controls.update() }
       }
       raising = requestAnimationFrame(step)
+    },
+    pose(view) {
+      posed = true
+      controls.enabled = false
+      pose(view)
+    },
+    project(x, z) {
+      const point = new Vector3(x, 0, z).project(camera)
+      return [(point.x + 1) / 2 * host.clientWidth, (1 - point.y) / 2 * host.clientHeight]
     },
     dispose() {
       cancelAnimationFrame(queued)

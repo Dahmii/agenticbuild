@@ -31,7 +31,7 @@ Two-floor houses share their outside walls, and the stairs stay lined up when wa
 
 ## Interface
 
-The page has three steps: describe the house, see it beside the chat, then the brief. The drawing tools open with "Edit by hand". The opening animation is in `src/sketch/scene.ts` (`play`). The brief can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
+The page has three steps: describe the house, see it beside the chat, then the brief. The drawing tools open with "Edit by hand". The opening is `src/Hero.tsx`: scrolling moves the camera through one example house, using `pose` in `src/sketch/scene.ts`. With reduced motion it is a still picture. The brief can be printed, saved as a PDF or copied as text. Form options, checks and draft storage are in `src/brief.ts`, the brief is `src/BriefSheet.tsx`, and `public/assistant.css` styles the official chat without changing `public/runtime/`. The typeface, Radio Canada, is bundled with the site and includes the naira sign.
 
 ## Agentic Web integration
 

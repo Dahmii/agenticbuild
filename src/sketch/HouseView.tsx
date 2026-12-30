@@ -6,10 +6,9 @@ import type { Scene } from './scene'
 type Props = {
   plan: Plan; plot: PlotId; selected: string | null
   play?: number // draws the plan, then raises it, on load and whenever this number changes
-  show?: boolean // only for looking at: no plot, no room picking, no wall slider
 }
 
-export function HouseView({ plan, plot, selected, play, show = false }: Props) {
+export function HouseView({ plan, plot, selected, play }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const scene = useRef<Scene | null>(null)
   const latest = useRef({ plan, plot, selected })
@@ -23,7 +22,7 @@ export function HouseView({ plan, plot, selected, play, show = false }: Props) {
     import('./scene').then(({ createScene }) => {
       if (gone || !host.current) return
       const now = latest.current
-      scene.current = createScene(host.current, id => { if (!show) sketch.select(id) }, show)
+      scene.current = createScene(host.current, id => sketch.select(id))
       scene.current.show(now.plan, now.plot, now.selected)
       if (play === undefined) return scene.current.raise(1.6)
       scene.current.setHeight(1.6)

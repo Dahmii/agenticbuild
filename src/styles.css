@@ -55,11 +55,42 @@ section[id] { scroll-margin-top: 1rem; }
 
 h1 { font: 700 condensed clamp(2.75rem, 6vw, 5rem)/0.98 var(--face); letter-spacing: -0.02em; max-width: 16em; }
 
-.hero { text-align: center; }
-.hero h1 { margin-inline: auto; }
-.hero p { max-width: 34em; margin: 1rem auto 1.5rem; font-size: 1.25rem; color: var(--soft); }
+/* The opening. The stage stays on screen while the visitor scrolls through its three moments. */
+.top { position: absolute; inset: 0 0 auto; z-index: 3; }
+.hero { height: 380vh; }
+.hero-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: radial-gradient(circle, #21313f 1px, transparent 1.4px) 50% 50% / 26px 26px; }
+.hero-canvas, .hero-labels { position: absolute; inset: 0; pointer-events: none; }
+.hero-canvas canvas { display: block; }
+.hero-copy { position: relative; z-index: 2; padding-top: clamp(4.5rem, 11vh, 7.5rem); text-align: center; }
+.hero-copy h1 { margin-inline: auto; }
+.hero-copy p { max-width: 34em; margin: 1rem auto 1.5rem; font-size: 1.25rem; color: var(--soft); }
 .button-big { min-height: 3.5rem; padding-inline: 2rem; font-size: 1.25rem; }
-.hero-house .house { height: clamp(18rem, calc(100vh - 23rem), 40rem); background: none; }
+.hero-labels > * { position: absolute; left: 0; top: 0; }
+.hero-room { text-align: center; text-shadow: 0 0 0.375rem var(--ground); line-height: 1.25; font-weight: 600; white-space: nowrap; }
+.hero-room span { display: block; font-weight: 400; color: var(--soft); font-variant-numeric: tabular-nums; }
+.hero-room.lit { font-size: 1.375rem; text-shadow: none; }
+.hero-room.lit span { font-size: 1.75rem; font-weight: 700; color: var(--text); }
+.hero-size { height: 0; border-top: 2px solid var(--chalk); }
+.hero-size span { position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%); padding: 0.125rem 0.5rem; background: #24508f; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hero-grip { width: 0.875rem; height: 3.5rem; margin: -1.75rem 0 0 -0.4375rem; border-radius: 6px; background: var(--tape); border: 2px solid var(--ground); }
+.hero-foot { position: absolute; inset: auto 0 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding-block: 1.25rem 1.5rem; }
+.hero-foot::before { content: ''; position: absolute; inset: -4rem -100vw 0; z-index: -1; background: linear-gradient(transparent, var(--ground) 65%); }
+.hero-foot p { font: 700 condensed clamp(1.5rem, 3vw, 2.25rem)/1.1 var(--face); text-wrap: balance; }
+.hero-foot .button { flex: none; }
+
+/* With motion turned off, or without 3D, the headline sits above a still picture. */
+.hero-still, .hero-still .hero-stage { height: auto; }
+.hero-still .hero-stage { position: relative; }
+.hero-still .hero-canvas { position: relative; height: min(34rem, 65vh); }
+.hero-still .hero-canvas .plan { width: 100%; height: 100%; }
+.hero-still :is(.hero-foot, .hero-labels) { display: none; }
+
+@media (max-width: 560px) {
+  .hero-copy p { font-size: 1.125rem; }
+  .hero-room.lit { font-size: 1.125rem; }
+  .hero-room.lit span { font-size: 1.375rem; }
+  .hero-foot { flex-direction: column; align-items: stretch; text-align: center; }
+}
 
 /* Form beside the brief */
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); gap: 4rem; align-items: start; padding-bottom: 5rem; }

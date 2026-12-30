@@ -3,11 +3,11 @@ import type { FormEvent } from 'react'
 import { Check } from 'lucide-react'
 import { BriefSheet } from './BriefSheet'
 import { HouseCard, Studio } from './sketch/Studio'
-import { HouseView } from './sketch/HouseView'
-import { flip, planSentence } from './sketch/plan'
+import { planSentence } from './sketch/plan'
 import { loadSiteLinks, saveShareSummary } from './share'
-import { applyLook, tasteLines } from './sketch/taste'
-import { assistantSketch, newLayout, sketch, useSketch } from './sketch/store'
+import { tasteLines } from './sketch/taste'
+import { assistantSketch, sketch, useSketch } from './sketch/store'
+import { Hero } from './Hero'
 import { Choice, FieldError, TextField } from './fields'
 import {
   NOT_SURE, applyUpdate, briefAsText, budgets, checkStep, emptyBrief, loadDraft, projectTypes,
@@ -16,9 +16,6 @@ import {
 import type { Brief, BriefUpdate, FieldErrors, Project } from './brief'
 
 const steps = ['Basics', 'Scope', 'Budget and time', 'Contact']
-
-// The house in the opening animation: a duplex, seen with its upstairs on top.
-const example = flip(applyLook(newLayout(4, 2), 'warm'))
 
 const gapNames: Record<string, string> = {
   location: 'Where it is', stage: 'How far along you are', budget: 'Your budget, roughly', start: 'When you want to start', help: 'Who you need help from',
@@ -236,14 +233,7 @@ function App() {
       </header>
 
       <main id="top">
-        <section className="hero">
-          <div className="wrap">
-            <h1>See your house before you build it</h1>
-            <p>Say what you want. AI draws it, then writes the brief for your architect.</p>
-            <button type="button" className="button button-big" onClick={() => openChat()}>{started ? 'Back to my house' : 'Describe your house'}</button>
-          </div>
-          <div className="hero-house"><HouseView plan={example} plot="50x100" selected={null} play={0} show /></div>
-        </section>
+        <Hero label={started ? 'Back to my house' : 'Describe your house'} onStart={() => openChat()} />
 
         <section className="assistant" id="assistant" aria-labelledby="assistant-heading">
           <div className="wrap">
