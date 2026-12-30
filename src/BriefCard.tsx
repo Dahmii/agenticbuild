@@ -1,9 +1,38 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import type { Brief } from './brief'
 import type { Question } from './Questions'
 import { PlanView } from './sketch/PlanView'
 import { countBedrooms, facts, floorsOf, planSentence, plots } from './sketch/plan'
 import { floorName, useSketch } from './sketch/store'
 import { tasteLines } from './sketch/taste'
+
+// One line of the brief. Answers longer than three lines fold away.
+function Row({ label, value, empty, onEdit }: { label: string; value: string; empty?: string; onEdit?: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [long, setLong] = useState(false)
+  const text = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const element = text.current!
+    if (open) return
+    const measure = () => setLong(element.scrollHeight > element.clientHeight + 2)
+    const watch = new ResizeObserver(measure)
+    watch.observe(element)
+    measure()
+    return () => watch.disconnect()
+  }, [value, open])
+  const answer = <><span>{label}</span><strong ref={text} className={open ? 'open' : ''}>{value || empty || 'Not answered yet'}</strong></>
+  return (
+    <div className={value ? 'brief-row' : 'brief-row brief-empty'}>
+      {onEdit ? <button type="button" className="brief-answer" onClick={onEdit}>{answer}<span className="sr-only">Change</span></button> : <div className="brief-answer">{answer}</div>}
+      {long && (
+        <button type="button" className="link brief-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}<span className="sr-only"> of {label.toLowerCase()}</span> <ChevronDown size={18} aria-hidden />
+        </button>
+      )}
+    </div>
+  )
+}
 
 // The finished brief, on screen and on paper. Every row opens its own question.
 export function BriefCard({ brief, onEdit }: { brief: Brief; onEdit: (question: Question) => void }) {
@@ -45,11 +74,9 @@ export function BriefCard({ brief, onEdit }: { brief: Brief; onEdit: (question: 
       </div>
       <div className="brief-rows">
         {rows.map(([label, value, question, empty]) => (
-          <button type="button" key={label} className={value ? '' : 'brief-empty'} onClick={() => onEdit(question)}>
-            <span>{label}</span><strong>{value || empty || 'Not answered yet'}</strong><span className="sr-only">Change</span>
-          </button>
+          <Row key={label} label={label} value={value} empty={empty} onEdit={() => onEdit(question)} />
         ))}
-        {taste.length > 0 && <div><span>Style</span><strong>{taste.join('\n')}</strong></div>}
+        {taste.length > 0 && <Row label="Style" value={taste.map(line => line[0].toUpperCase() + line.slice(1)).join('\n')} />}
       </div>
       <p className="brief-small">A sketch to discuss with your architect. It isn’t a building plan.</p>
     </article>

@@ -60,6 +60,7 @@ export default function App() {
   const [rebuild, setRebuild] = useState(0)
   const [editing, setEditing] = useState(false) // the drawing tools
   const [connecting, setConnecting] = useState(false) // the AI settings
+  const [more, setMore] = useState(false) // the less common ways to connect
   const [waiting, setWaiting] = useState(() => recall(SAY) ?? '')
   const [financeUrl, setFinanceUrl] = useState('')
   const wide = screen === 'building' || screen === 'questions' || screen === 'result'
@@ -86,6 +87,23 @@ export default function App() {
   }, [])
   useEffect(() => remember(SCREEN, screen), [screen])
   useEffect(() => { if (screen === 'describe' && !connecting) chatInput()?.focus({ preventScroll: true }) }, [screen, connecting])
+
+  const hint = onBrief ? 'Ask for a change' : 'Describe your house'
+  useEffect(() => { chatInput()?.setAttribute('placeholder', hint) }, [hint])
+
+  // While the AI window is open, the page behind it stays still and Escape closes it.
+  useEffect(() => {
+    if (!connecting) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setConnecting(false) }
+    document.documentElement.classList.add('still')
+    document.addEventListener('keydown', close)
+    document.querySelector<HTMLInputElement>('#agent-app #ns-key')?.focus({ preventScroll: true })
+    return () => {
+      document.documentElement.classList.remove('still')
+      document.removeEventListener('keydown', close)
+      setMore(false)
+    }
+  }, [connecting])
 
   /* What the assistant can read and change. */
   const written = useRef('') // the description we wrote from the sketch
@@ -183,6 +201,7 @@ export default function App() {
 
     // Saving a key reloads the page. Then carry on with the words that were waiting.
     const resume = () => {
+      chatInput()?.setAttribute('placeholder', now.current.onBrief ? 'Ask for a change' : 'Describe your house')
       const words = recall(SAY)
       if (!words) return
       if (needsKey()) { const input = chatInput(); if (input) input.value = words; return }
@@ -277,14 +296,16 @@ export default function App() {
               </>}
               <div id="agent-app">
                 <div data-ns-slot="chat"></div>
-                <div id="ai-settings" className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-settings-heading" hidden={!connecting}>
+                <div id="ai-settings" className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-settings-heading" hidden={!connecting} data-more={more || undefined} onClick={event => { if (event.target === event.currentTarget) setConnecting(false) }}>
                   <div className="sheet-body">
-                    <h2 id="ai-settings-heading">Connect an AI.</h2>
-                    <p className="lead">AgenticBuild runs on your own AI account. Choose a provider, paste its key, and we’ll carry on from here. Your messages and house details go to that provider.</p>
+                    <h2 id="ai-settings-heading">{needsKey() ? 'Connect an AI.' : 'Your AI.'}</h2>
+                    <p className="lead">Paste a key from your AI account. Your messages and house details go to that provider.</p>
                     <div data-ns-slot="settings"></div>
                     <div className="sheet-end">
-                      <button type="button" className="link" onClick={() => setConnecting(false)}>Close</button>
-                      {waiting && !onBrief && <button type="button" className="link" onClick={withoutAi}>Continue without AI</button>}
+                      <button type="button" className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options'}</button>
+                      {waiting && !onBrief
+                        ? <button type="button" className="link" onClick={withoutAi}>Continue without AI</button>
+                        : <button type="button" className="link" onClick={() => setConnecting(false)}>Close</button>}
                     </div>
                     <details className="behind">
                       <summary>Who’s doing the work</summary>

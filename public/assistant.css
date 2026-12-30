@@ -45,6 +45,8 @@
 #agent-app .ns-start-actions .ns-or { flex: 1 1 100%; text-align: center; }
 /* A first-time visitor sees only what they need: a provider, a key and one button. */
 #agent-app[data-needs-key] .ns-in-use, #agent-app[data-needs-key] label:has(#ns-profile), #agent-app .ns-key-help > strong, #agent-app .ns-key-help > p { display: none; }
+/* "More options" brings back saved setups, other ways to connect, and advanced settings. */
+#agent-app .sheet:not([data-more]) :is(label:has(#ns-profile), .ns-start-actions > :not(#ns-apply), .ns-settings-body > .ns-hint, .ns-key-help .ns-hint, .ns-openrouter-key, .ns-otari-key, .ns-settings-advanced, #ns-profile-hint, .behind) { display: none; }
 #agent-app .ns-key-help > a { display: inline-block; margin-bottom: 0.625rem; }
 #agent-app .ns-key-help { padding: 0; border: 0; background: none; }
 #agent-app .ns-key-providers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
