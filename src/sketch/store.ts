@@ -339,6 +339,7 @@ export const assistantSketch = {
       rooms: floorsOf(state.plan).map(floor => `${floorName(floor.level)}: ${Object.values(floor.rooms).map(item => item.name).join(', ')}`),
       ...(here.length ? { already_included: here } : {}), ...(noPlace.length ? { no_good_place_for: noPlace } : {}),
       ...(made !== bedrooms ? { bedrooms_made: made, why: storeys === 2 ? 'Two-floor layouts start with 3 bedrooms.' : 'Some bedrooms did not fit.' } : {}),
+      ...(wish?.trim() ? { not_drawn: `${wish.trim()}. Saved as a wish for the architect. Tell the visitor it is not in the sketch.` } : {}),
       things_to_check: facts(state.plan, state.plot).checks,
     }
   },
@@ -418,7 +419,7 @@ export const assistantSketch = {
     if (outside || wish?.trim()) {
       sketch.tasteHouse({ ...(outside ? { outside: outside as ColourId } : {}), ...(wish?.trim() ? { note: joinNotes(state.plan.note, wish) } : {}) }, 'assistant')
     }
-    return { ok: true, changed: 'House style saved', look: state.plan.look ?? 'not chosen', outside_walls: state.plan.outside ?? 'not chosen', visitor_wishes: state.plan.note ?? '' }
+    return { ok: true, changed: 'House style saved', look: state.plan.look ?? 'not chosen', outside_walls: state.plan.outside ?? 'not chosen', visitor_wishes: state.plan.note ?? '', ...(wish?.trim() ? { not_drawn: `${wish.trim()}. Saved as a wish for the architect. Tell the visitor it is not in the sketch.` } : {}) }
   },
 
   undoHouseChange(): Refusal | Done {

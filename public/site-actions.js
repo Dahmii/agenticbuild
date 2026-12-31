@@ -56,7 +56,7 @@ export function registerActions(actions) {
         budget: { type: "string", enum: ["below_5m", "5m_20m", "20m_50m", "50m_100m", "100m_250m", "above_250m", "not_sure"], description: "Naira." },
         start: { type: "string", enum: ["soon", "1_3_months", "3_6_months", "6_12_months", "over_a_year", "exploring"] },
         help: { type: "array", items: { type: "string", enum: ["survey", "architect", "structural", "electrical_plumbing", "quantity_surveyor", "builder", "interior", "not_sure"] }, maxItems: 7 },
-        details: { type: "string", maxLength: 300, description: "Other facts, written as the visitor would, such as: I own the land." },
+        details: { type: "string", maxLength: 300, description: "Other facts, written as the visitor would, such as: I own the land. Never the house's size, rooms or style." },
       },
       additionalProperties: false,
     },

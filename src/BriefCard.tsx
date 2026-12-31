@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { notesIn } from './brief'
 import type { Brief } from './brief'
 import type { Question } from './Questions'
 import { PlanView } from './sketch/PlanView'
@@ -41,7 +42,7 @@ export function BriefCard({ brief, onEdit }: { brief: Brief; onEdit: (question: 
   const bedrooms = countBedrooms(plan)
   const taste = tasteLines(plan)
   const sentence = planSentence(plan, plot)
-  const own = brief.description.startsWith(sentence) ? brief.description.slice(sentence.length).trim() : brief.description.trim()
+  const own = notesIn(brief.description, sentence)
   const contact = [brief.name, brief.phone, brief.email].map(part => part.trim()).filter(Boolean).join('\n')
   const rows: [string, string, Question, string?][] = [
     ['Location', brief.location.trim(), 'location'],

@@ -1,6 +1,7 @@
 // Saves a short summary of the project in this browser, for the window in
 // public/bridge/share-house.js. That window shows it to the visitor and shares only the
 // parts they tick. The visitor's name, email and phone number are never in it.
+import { notesIn } from './brief'
 import type { Brief } from './brief'
 import { countBedrooms, facts, planSentence, plots } from './sketch/plan'
 import type { Plan, PlotId } from './sketch/plan'
@@ -31,7 +32,7 @@ export function saveShareSummary(brief: Brief, plan: Plan, plot: PlotId, started
       { id: 'start', label: 'Start', text: brief.timeline, on: true },
       { id: 'help_needed', label: 'Help needed', text: brief.services.join(', '), on: true },
       // Free text can hold something private, so the visitor has to add it on purpose.
-      { id: 'description', label: 'Your description', text: brief.description.trim() === sentence ? '' : brief.description.trim(), on: false },
+      { id: 'description', label: 'Your description', text: notesIn(brief.description, sentence), on: false },
       { id: 'wishes', label: 'What you\u2019d like', text: taste.join('\n'), on: false },
     ]
     localStorage.setItem(KEY, JSON.stringify({ parts: parts.filter(part => part.text) }))

@@ -89,6 +89,12 @@ const codes = {
   help: ['survey', 'architect', 'structural', 'electrical_plumbing', 'quantity_surveyor', 'builder', 'interior', 'not_sure'],
 }
 
+// The visitor's own notes: the description without the sentence the page writes from the sketch.
+export function notesIn(description: string, sentence: string): string {
+  const bare = sentence.replace(/\.$/, '')
+  return description.split(sentence).join(' ').split(bare).join(' ').replace(/\s+/g, ' ').replace(/^[\s.]+/, '').trim()
+}
+
 export type BriefUpdate = { location?: string; project_name?: string; stage?: string; budget?: string; start?: string; help?: string[]; details?: string }
 
 export function applyUpdate(brief: Brief, { location, project_name, stage, budget, start, help, details }: BriefUpdate): Brief | { reason: string; field: string } {

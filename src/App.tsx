@@ -3,7 +3,7 @@ import { BriefCard } from './BriefCard'
 import { Hero } from './Hero'
 import { Questions } from './Questions'
 import type { Question } from './Questions'
-import { applyUpdate, checkStep, emptyBrief, loadDraft, saveDraft, stillMissing } from './brief'
+import { applyUpdate, checkStep, emptyBrief, loadDraft, notesIn, saveDraft, stillMissing } from './brief'
 import type { Brief, BriefUpdate, Project } from './brief'
 import { guessHouse } from './guess'
 import { loadSiteLinks, saveShareSummary } from './share'
@@ -106,6 +106,10 @@ export default function App() {
   }, [connecting])
 
   /* What the assistant can read and change. */
+  const sentence = planSentence(plan, plot)
+  const previousSentence = useRef(sentence)
+  const latest = useRef(sentence) // right even before the page redraws
+  latest.current = sentence
   const written = useRef('') // the description we wrote from the sketch
   useLayoutEffect(() => {
     // Actions can follow each other before the page redraws, so keep the newest brief at hand.
@@ -128,6 +132,7 @@ export default function App() {
         if (!result.ok) return result
         const current = now.current.brief
         const sentence = String(result.summary)
+        latest.current = sentence
         const own = current.description && current.description !== written.current
         if (!own) written.current = sentence
         const next = {
@@ -137,8 +142,10 @@ export default function App() {
         put(next)
         return { ...result, ...needed(next), next: 'The page now asks for what is missing. Do not ask for it yourself.' }
       },
-      updateBrief: update => {
-        const next = applyUpdate(now.current.brief, update)
+      updateBrief: ({ details, ...update }) => {
+        // The page already describes the house, so only keep details that say something new.
+        const extra = details && notesIn(details, latest.current)
+        const next = applyUpdate(now.current.brief, { ...update, details: extra })
         if ('reason' in next) return { ok: false, ...next }
         put(next)
         return { ok: true, ...needed(next) }
@@ -148,8 +155,6 @@ export default function App() {
   }, [])
 
   // Keep the part we wrote from the sketch up to date. The visitor's own words are never replaced.
-  const sentence = planSentence(plan, plot)
-  const previousSentence = useRef(sentence)
   useEffect(() => {
     const before = previousSentence.current
     previousSentence.current = sentence
