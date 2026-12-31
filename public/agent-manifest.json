@@ -1,0 +1,87 @@
+{
+  "brand": "AgenticBuild Assistant",
+  "networks": [
+    {
+      "name": "agenticbuild",
+      "front_man": "agenticbuild_assistant",
+      "hocon": "./agenticbuild.network.json",
+      "description": "Describe the house you want. I'll sketch it, show it in 3D and write a brief for your architect.",
+      "tags": [
+        "construction",
+        "agentic-website"
+      ],
+      "sample_queries": [
+        "A 4-bedroom duplex in Ibadan with a laundry and a balcony.",
+        "I want a simple 3-bedroom bungalow that feels warm.",
+        "Make the kitchen bigger.",
+        "What is still missing from my brief?",
+        "Find me a contractor and give me their phone number."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "AgenticBuild calls no other sites. Sites listed in bridge/bridge-actions.js can ask for the visitor's house, and the visitor decides in a window on AgenticBuild."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "agenticbuild",
+    "front_man": "agenticbuild_assistant",
+    "available": false,
+    "reason": "This is a static browser bundle; a public MCP facade is not implemented."
+  },
+  "theme": {
+    "primary": "#2b67c7"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "agenticbuild",
+        "front_man": "agenticbuild_assistant",
+        "aliases": [
+          "agenticbuild",
+          "agenticbuild_assistant"
+        ],
+        "url": "agenticbuild"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_project",
+      "create_house",
+      "update_brief",
+      "add_room",
+      "try_another_spot",
+      "change_room",
+      "remove_room",
+      "set_upstairs",
+      "set_house_style",
+      "undo_house_change",
+      "share_house"
+    ]
+  }
+}

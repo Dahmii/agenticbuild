@@ -1,0 +1,35 @@
+{
+  "brand": "Kobo & Key Assistant (demo)",
+  "networks": [
+    {
+      "name": "kobo_and_key",
+      "front_man": "kobo_and_key_assistant",
+      "hocon": "./kobo_and_key.network.json",
+      "description": "I can work out monthly repayments, and look at the house you sketched on AgenticBuild if you share it.",
+      "tags": ["finance", "demo", "agentic-website"],
+      "sample_queries": [
+        "Get my house from AgenticBuild and tell me what to prepare.",
+        "What papers do lenders often ask for?",
+        "What would I repay each month on 40 million naira over 10 years at 20%?"
+      ]
+    }
+  ],
+  "llm_router": { "base_url": "https://api.otari.ai/api/v1", "mock": false, "byok_router": "https://api.otari.ai/api/v1" },
+  "allowed_peers": ["__AGENTICBUILD__"],
+  "peer_policy": { "mode": "closed", "deny_origins": [], "note": "Calls only AgenticBuild, listed in allowed_peers, after the visitor agrees." },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1", "network": "kobo_and_key", "front_man": "kobo_and_key_assistant",
+    "available": false, "reason": "This is a static browser bundle; a public MCP facade is not implemented."
+  },
+  "theme": { "primary": "#0a7a4b" },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [{ "network": "kobo_and_key", "front_man": "kobo_and_key_assistant", "aliases": ["kobo_and_key", "kobo_and_key_assistant"], "url": "kobo_and_key" }],
+    "imports": [], "link_updates": { "mode": "browser-local" }
+  },
+  "deployment": { "mode": "static", "self_contained_runtime": true, "browser_mock": false, "direct_byok": true, "direct_mcp_requires_cors": true, "public_mcp_facade": false },
+  "actions": {
+    "version": 1, "module": "./site-actions.js", "bridge": "./bridge/action-bridge.html",
+    "agentTools": ["get_finance_page", "set_loan_numbers", "show_project"]
+  }
+}

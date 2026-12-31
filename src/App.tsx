@@ -1,218 +1,349 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, ClipboardList, Compass, HardHat, ShieldCheck } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BriefCard } from './BriefCard'
+import { Hero } from './Hero'
+import { Questions } from './Questions'
+import type { Question } from './Questions'
+import { applyUpdate, checkStep, emptyBrief, loadDraft, saveDraft, stillMissing } from './brief'
+import type { Brief, BriefUpdate, Project } from './brief'
+import { guessHouse } from './guess'
+import { loadSiteLinks, saveShareSummary } from './share'
+import { HouseStage } from './sketch/HouseStage'
+import { FloorSwitch, Studio } from './sketch/Studio'
+import { planSentence } from './sketch/plan'
+import { assistantSketch, sketch, useSketch } from './sketch/store'
 
-type Brief = {
-  projectType: string
-  projectName: string
-  location: string
-  stage: string
-  description: string
-  services: string[]
-  budget: string
-  timeline: string
-  name: string
-  email: string
-  phone: string
+// One screen at a time: home, say what you want, watch it go up, a few questions, the result.
+type Screen = 'home' | 'describe' | 'building' | 'questions' | 'result'
+const SCREEN = 'agenticbuild:screen:1'
+const SAY = 'agenticbuild:say:1' // a sentence waiting for an AI to be connected
+
+const ideas = ['A 4-bedroom duplex in Ibadan with a laundry and a balcony', 'A simple 3-bedroom bungalow that feels warm']
+
+const remember = (key: string, value: string | null) => {
+  try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value) } catch { /* storage is blocked */ }
+}
+const recall = (key: string) => { try { return sessionStorage.getItem(key) } catch { return null } }
+
+type AssistantApi = Omit<typeof assistantSketch, 'getHouseSketch' | 'createHouse'> & {
+  getProject: () => object
+  createHouse: (request: Parameters<typeof assistantSketch.createHouse>[0] & { location?: string }) => object
+  updateBrief: (update: BriefUpdate) => object
 }
 
-const initialBrief: Brief = {
-  projectType: '', projectName: '', location: '', stage: '', description: '',
-  services: [], budget: '', timeline: '', name: '', email: '', phone: '',
+declare global {
+  interface Window { AgenticBuildPage?: AssistantApi }
 }
 
-const serviceOptions = [
-  'Architecture & design', 'Structural engineering', 'Quantity surveying',
-  'Construction & project delivery', 'Building services (MEP)', 'Interior design',
-  'Land surveying & geotechnical investigation',
-]
+const chatInput = () => document.querySelector<HTMLInputElement>('#agent-app .ns-input')
+const needsKey = () => document.querySelector('#agent-app')?.hasAttribute('data-needs-key') ?? false
+const say = (words: string) => {
+  const input = chatInput()
+  if (!input) return
+  input.value = words
+  document.querySelector<HTMLButtonElement>('#agent-app .ns-send')?.click()
+}
 
-const steps = ['Project basics', 'Scope & services', 'Budget & timeline', 'Your details', 'Review']
+const unanswered = (brief: Brief): Question[] => {
+  const names: Record<string, Question> = { location: 'location', stage: 'stage', budget: 'budget', start: 'timeline', help: 'services' }
+  return stillMissing(brief).map(gap => names[gap.split(/[ :]/)[0]])
+}
 
-function App() {
-  const [brief, setBrief] = useState<Brief>(initialBrief)
-  const [step, setStep] = useState(0)
-  const [submitted, setSubmitted] = useState(false)
-  const [error, setError] = useState('')
+export default function App() {
+  const { plan, plot, onBrief, past, built, change } = useSketch()
+  const [brief, setBrief] = useState<Brief>(() => loadDraft().brief)
+  const [screen, setScreen] = useState<Screen>(() => {
+    const last = recall(SCREEN) as Screen | null
+    if (!last || (last !== 'describe' && !onBrief)) return last === 'building' ? 'describe' : 'home'
+    return last === 'building' || last === 'questions' ? (unanswered(loadDraft().brief).length ? 'questions' : 'result') : last
+  })
+  const [asking, setAsking] = useState<Question[]>(() => unanswered(loadDraft().brief))
+  const [rebuild, setRebuild] = useState(0)
+  const [editing, setEditing] = useState(false) // the drawing tools
+  const [connecting, setConnecting] = useState(false) // the AI settings
+  const [more, setMore] = useState(false) // the less common ways to connect
+  const [waiting, setWaiting] = useState(() => recall(SAY) ?? '')
+  const [financeUrl, setFinanceUrl] = useState('')
+  const wide = screen === 'building' || screen === 'questions' || screen === 'result'
 
-  const update = <K extends keyof Brief>(key: K, value: Brief[K]) =>
-    setBrief(previous => ({ ...previous, [key]: value }))
+  const ready = onBrief && ![0, 1, 2, 3].some(step => Object.keys(checkStep(brief, step)).length)
 
-  const toggleService = (service: string) => {
-    update('services', brief.services.includes(service)
-      ? brief.services.filter(item => item !== service)
-      : [...brief.services, service])
-  }
-
-  const canContinue = useMemo(() => {
-    if (step === 0) return Boolean(brief.projectType && brief.location.trim() && brief.stage)
-    if (step === 1) return Boolean(brief.description.trim() && brief.services.length)
-    if (step === 2) return Boolean(brief.budget && brief.timeline)
-    if (step === 3) return Boolean(brief.name.trim() && /^\S+@\S+\.\S+$/.test(brief.email))
-    return true
-  }, [brief, step])
-
-  const next = () => {
-    if (!canContinue) {
-      setError('Please complete the required fields before continuing.')
-      return
+  // The browser's Back button steps through the screens.
+  const go = useCallback((next: Screen, replace = false) => {
+    setScreen(next)
+    history[replace ? 'replaceState' : 'pushState']({ screen: next }, '')
+    window.scrollTo(0, 0)
+  }, [])
+  const now = useRef({ screen, brief, onBrief, thinking: false })
+  now.current = { ...now.current, screen, brief, onBrief }
+  useEffect(() => {
+    history.replaceState({ screen: now.current.screen }, '')
+    const back = (event: PopStateEvent) => {
+      const to = (event.state?.screen ?? 'home') as Screen
+      setEditing(false)
+      setScreen(to === 'building' || (to !== 'home' && to !== 'describe' && !now.current.onBrief) ? 'describe' : to)
     }
-    setError('')
-    setStep(current => Math.min(current + 1, steps.length - 1))
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
+  useEffect(() => remember(SCREEN, screen), [screen])
+  useEffect(() => { if (screen === 'describe' && !connecting) chatInput()?.focus({ preventScroll: true }) }, [screen, connecting])
+
+  const hint = onBrief ? 'Ask for a change' : 'Describe your house'
+  useEffect(() => { chatInput()?.setAttribute('placeholder', hint) }, [hint])
+
+  // While the AI window is open, the page behind it stays still and Escape closes it.
+  useEffect(() => {
+    if (!connecting) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setConnecting(false) }
+    document.documentElement.classList.add('still')
+    document.addEventListener('keydown', close)
+    document.querySelector<HTMLInputElement>('#agent-app #ns-key')?.focus({ preventScroll: true })
+    return () => {
+      document.documentElement.classList.remove('still')
+      document.removeEventListener('keydown', close)
+      setMore(false)
+    }
+  }, [connecting])
+
+  /* What the assistant can read and change. */
+  const written = useRef('') // the description we wrote from the sketch
+  useLayoutEffect(() => {
+    // Actions can follow each other before the page redraws, so keep the newest brief at hand.
+    const put = (next: Brief) => { now.current = { ...now.current, brief: next, onBrief: true }; setBrief(next) }
+    const needed = (current: Brief) => {
+      const list = stillMissing(current)
+      return list.length ? { brief_still_needs: list } : { brief_finished: true }
+    }
+    const { getHouseSketch, createHouse, ...rest } = assistantSketch
+    window.AgenticBuildPage = {
+      ...rest,
+      getProject: () => {
+        if (!now.current.onBrief) return { ok: true, brief: 'empty', sketch: 'none yet', next: 'Ask what house they want, then use create_house.' }
+        // The visitor's name, email and phone number never leave the page.
+        const { name, email, phone, ...project } = now.current.brief
+        return { ok: true, brief: project satisfies Project, ...needed(now.current.brief), sketch: getHouseSketch() }
+      },
+      createHouse: ({ location, ...request }) => {
+        const result = createHouse(request)
+        if (!result.ok) return result
+        const current = now.current.brief
+        const sentence = String(result.summary)
+        const own = current.description && current.description !== written.current
+        if (!own) written.current = sentence
+        const next = {
+          ...current, projectType: current.projectType || 'Residential building',
+          location: location?.trim() || current.location, description: own ? current.description : sentence,
+        }
+        put(next)
+        return { ...result, ...needed(next), next: 'The page now asks for what is missing. Do not ask for it yourself.' }
+      },
+      updateBrief: update => {
+        const next = applyUpdate(now.current.brief, update)
+        if ('reason' in next) return { ok: false, ...next }
+        put(next)
+        return { ok: true, ...needed(next) }
+      },
+    }
+    return () => { delete window.AgenticBuildPage }
+  }, [])
+
+  // Keep the part we wrote from the sketch up to date. The visitor's own words are never replaced.
+  const sentence = planSentence(plan, plot)
+  const previousSentence = useRef(sentence)
+  useEffect(() => {
+    const before = previousSentence.current
+    previousSentence.current = sentence
+    if (!onBrief || before === sentence) return
+    setBrief(old => old.description.startsWith(before) ? { ...old, description: sentence + old.description.slice(before.length) } : old)
+  }, [sentence, onBrief])
+
+  useEffect(() => saveDraft(brief, 0, ready), [brief, ready])
+  useEffect(() => saveShareSummary(brief, plan, plot, onBrief), [brief, plan, plot, onBrief])
+  useEffect(() => { loadSiteLinks().then(links => setFinanceUrl(links?.finance ?? '')) }, [])
+
+  /* The official chat does the talking. The page follows what it is doing. */
+  useEffect(() => {
+    const app = document.getElementById('agent-app')!
+    const follow = () => {
+      const busy = app.querySelector('.ns-inputbar')?.getAttribute('data-turn-active') === 'true'
+      if (busy === now.current.thinking) return
+      now.current.thinking = busy
+      if (!busy) chatInput()?.setAttribute('placeholder', now.current.onBrief ? 'Ask for a change' : 'Describe your house')
+      if (busy && now.current.screen === 'describe') go('building', true)
+      // It answered without drawing anything, so show the visitor what it said.
+      if (!busy && now.current.screen === 'building' && !drawing.current) {
+        go('describe', true)
+        // Keep their words, so they can change them or try again.
+        const input = chatInput()
+        const words = [...app.querySelectorAll('.ns-msg.user')].pop()?.textContent
+        if (input && words) input.value = words
+      }
+    }
+    const watch = new MutationObserver(follow)
+    watch.observe(app, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-turn-active'] })
+
+    // Without a connected AI, keep the words and ask for one.
+    const hold = (event: Event) => {
+      if (!needsKey()) return
+      const target = event.target as Element
+      const sending = event.type === 'click' ? target.closest('.ns-send') : (event as KeyboardEvent).key === 'Enter' && target.closest('.ns-input')
+      if (!sending) return
+      event.preventDefault()
+      event.stopPropagation()
+      const words = chatInput()?.value.trim() ?? ''
+      if (!words) return
+      remember(SAY, words)
+      setWaiting(words)
+      setConnecting(true)
+    }
+    app.addEventListener('click', hold, true)
+    app.addEventListener('keydown', hold, true)
+
+    // Saving a key reloads the page. Then carry on with the words that were waiting.
+    const resume = () => {
+      chatInput()?.setAttribute('placeholder', now.current.onBrief ? 'Ask for a change' : 'Describe your house')
+      const words = recall(SAY)
+      if (!words) return
+      if (needsKey()) { const input = chatInput(); if (input) input.value = words; return }
+      remember(SAY, null)
+      setWaiting('')
+      say(words)
+    }
+    window.addEventListener('agenticbuild:assistant', resume)
+    return () => {
+      watch.disconnect()
+      app.removeEventListener('click', hold, true)
+      app.removeEventListener('keydown', hold, true)
+      window.removeEventListener('agenticbuild:assistant', resume)
+    }
+  }, [go])
+
+  // A new house was made, by the assistant or without it.
+  const drawing = useRef(false)
+  const standing = useRef(built)
+  const lastBuilt = useRef(built)
+  useLayoutEffect(() => {
+    if (built === lastBuilt.current) return
+    lastBuilt.current = built
+    drawing.current = true
+    if (now.current.screen === 'describe') go('building', true)
+  }, [built, go])
+
+  const houseIsUp = () => {
+    drawing.current = false
+    standing.current = lastBuilt.current
+    if (now.current.screen !== 'building') return
+    const gaps = unanswered(now.current.brief)
+    setAsking(gaps)
+    go(gaps.length ? 'questions' : 'result', true)
   }
 
-  const back = () => {
-    setError('')
-    setStep(current => Math.max(current - 1, 0))
+  const withoutAi = () => {
+    const words = waiting || chatInput()?.value || ''
+    remember(SAY, null)
+    setWaiting('')
+    setConnecting(false)
+    const input = chatInput()
+    if (input) input.value = ''
+    window.AgenticBuildPage?.createHouse(guessHouse(words))
   }
 
-  const submitBrief = () => {
-    // This milestone keeps the brief in this browser session only.
-    // No provider is contacted and no personal data is sent to a server.
-    setSubmitted(true)
+  const full = useRef(true) // answering the whole set, not changing one row
+  const finishQuestions = () => {
+    if (full.current) setRebuild(count => count + 1)
+    full.current = true
+    go('result', true)
   }
-
-  const startBrief = () => {
-    setStep(0)
-    setError('')
-    document.getElementById('project-brief')?.scrollIntoView({ behavior: 'smooth' })
+  const editRow = (question: Question) => {
+    full.current = false
+    setAsking([question])
+    go('questions')
   }
-
-  const summaryRows = [
-    ['Project type', brief.projectType],
-    ['Project name', brief.projectName || 'Not provided'],
-    ['Location', brief.location],
-    ['Current stage', brief.stage],
-    ['Project description', brief.description],
-    ['Services needed', brief.services.join(', ')],
-    ['Budget', brief.budget],
-    ['Timeline', brief.timeline],
-    ['Contact', brief.name],
-    ['Email', brief.email],
-    ['Phone', brief.phone || 'Not provided'],
-  ]
+  const startAgain = () => {
+    if (!window.confirm('Clear this house and brief, and start again?')) return
+    setBrief(emptyBrief)
+    sketch.reset()
+    document.querySelector<HTMLButtonElement>('#agent-app #ns-newchat')?.click()
+    go('describe')
+  }
 
   return (
-    <main className="site-shell">
-      <nav className="nav">
-        <a className="brand" href="/" aria-label="AgenticBuild home">
-          <span className="brand-mark"><Building2 size={19} strokeWidth={2.2} /></span>
-          <span>agentic<span className="brand-light">build</span></span>
-        </a>
-        <div className="nav-links"><a href="#how-it-works">How it works</a><a href="#services">Services</a></div>
-        <button className="nav-cta" onClick={startBrief}>Start a project <ArrowUpRight size={16} /></button>
-      </nav>
+    <>
+      <header className="top">
+        <button type="button" className="wordmark" onClick={() => go('home')}>AgenticBuild</button>
+      </header>
 
-      <section className="hero" id="start">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-dot" /> A clearer way to build</div>
-          <h1>Good projects<br />start with <em>clarity.</em></h1>
-          <p className="hero-description">From the first idea to the right expertise, bring your construction project into focus — and make the next step a little easier.</p>
-          <div className="hero-actions">
-            <button className="primary-button" onClick={startBrief}>Create your project brief <ArrowUpRight size={17} /></button>
-            <a className="text-button" href="#how-it-works">See how it works <span>↓</span></a>
-          </div>
-          <div className="hero-note"><ShieldCheck size={16} /> You stay in control of every decision.</div>
-        </div>
-        <div className="hero-visual" aria-label="Architectural building visualization">
-          <div className="visual-grid" /><div className="visual-label visual-label-top">01 / THE BIG PICTURE</div>
-          <div className="building-art"><div className="building-shadow" /><div className="building-main"><div className="building-roof" /><div className="building-floor floor-one"><i /><i /><i /></div><div className="building-floor floor-two"><i /><i /><i /></div><div className="building-floor floor-three"><i /><i /><i /></div><div className="building-base" /></div><div className="building-side" /></div>
-          <div className="visual-caption"><span>DESIGN WITH INTENTION</span><span>BUILD WITH CONFIDENCE</span></div><div className="visual-index">AB—001</div>
-        </div>
-        <div className="hero-bottom"><span>BUILT AROUND YOUR PROJECT</span><span>01 — 04</span></div>
-      </section>
+      <main data-screen={screen}>
+        {screen === 'home' && <Hero label={onBrief ? 'Continue' : 'Design my house'} onStart={() => go(onBrief ? (unanswered(brief).length ? 'questions' : 'result') : 'describe')} />}
 
-      <section className="brief-section" id="project-brief">
-        <div className="brief-heading">
-          <div><div className="eyebrow">YOUR PROJECT, IN YOUR WORDS</div><h2>Let's shape your<br /><em>project brief.</em></h2></div>
-          <p>A few details will help organise what you need. You can review everything before taking any next step.</p>
-        </div>
+        <div className="work" hidden={screen === 'home' || editing}>
+          <div className="work-left">
+            {wide && !editing && <HouseStage working={screen === 'building'} standing={standing.current} rebuild={rebuild} onBuilt={houseIsUp} />}
+            {screen === 'building' && <div className="building" role="status">
+              <h2>Building your house.</h2>
+              <p className="lead">This takes a few seconds.</p>
+            </div>}
+            {screen === 'result' && <div className="stage-tools">
+              {plan.other && <FloorSwitch name="stage-floor" />}
+              <p key={change?.key}>{change?.by === 'visitor' && change.text}{past.length > 1 && <> <button type="button" className="link" onClick={() => sketch.undo()}>Undo</button></>}</p>
+            </div>}
 
-        {submitted ? (
-          <div className="success-panel">
-            <div className="success-icon"><Check size={24} /></div>
-            <div className="eyebrow">BRIEF REVIEWED</div>
-            <h3>Your project brief is ready.</h3>
-            <p>This is a local prototype. Your details have not been sent to a provider or stored on a server.</p>
-            <button className="primary-button" onClick={() => { setSubmitted(false); setStep(4) }}>View your brief <ArrowRight size={16} /></button>
-            <button className="text-button" onClick={() => { setSubmitted(false); setBrief(initialBrief); setStep(0) }}>Start a new brief</button>
-          </div>
-        ) : (
-          <div className="brief-card">
-            <div className="step-sidebar">
-              <div className="step-count">PROJECT BRIEF <span>0{step + 1} / 05</span></div>
-              {steps.map((label, index) => (
-                <button key={label} className={`step-link ${step === index ? 'active' : ''} ${step > index ? 'complete' : ''}`} onClick={() => index < step && setStep(index)} disabled={index > step}>
-                  <span className="step-number">{step > index ? <Check size={13} /> : `0${index + 1}`}</span>{label}
-                </button>
-              ))}
-              <div className="privacy-note"><ShieldCheck size={16} /><span>Your information stays in this prototype. Nothing is sent without your action.</span></div>
-            </div>
-
-            <div className="brief-form">
-              <div className="progress-track"><span style={{ width: `${((step + 1) / steps.length) * 100}%` }} /></div>
-              {step === 0 && <>
-                <div className="form-kicker">STEP 01 — THE BASICS</div><h3>Tell us what you're planning.</h3><p className="form-intro">Start with the essentials. It's okay if some details are still taking shape.</p>
-                <label>What kind of project is it? <span>*</span>
-                  <select value={brief.projectType} onChange={e => update('projectType', e.target.value)}><option value="">Select project type</option>{['Residential building','Commercial building','Renovation or remodelling','Infrastructure or civil works','Industrial project','Other'].map(x => <option key={x}>{x}</option>)}</select>
-                </label>
-                <label>Project name <small>Optional</small><input value={brief.projectName} onChange={e => update('projectName', e.target.value)} placeholder="e.g. Family home, Ibadan" /></label>
-                <label>Where is the project located? <span>*</span><input value={brief.location} onChange={e => update('location', e.target.value)} placeholder="City, state or specific area" /></label>
-                <label>What stage are you at? <span>*</span>
-                  <select value={brief.stage} onChange={e => update('stage', e.target.value)}><option value="">Select current stage</option>{['Just an idea','Planning and feasibility','Design in progress','Ready to build','Construction in progress','Renovation or upgrade'].map(x => <option key={x}>{x}</option>)}</select>
-                </label>
+            {/* The official chat stays on the page. Each screen shows the part it needs. */}
+            <section id="assistant" className="assistant" aria-label="Assistant" hidden={screen === 'building' || screen === 'questions'}>
+              {screen === 'describe' && <>
+                <h2>What would you like to build?</h2>
+                <p className="lead">Say it in your own words. Rooms, floors, style, where it is.</p>
               </>}
-
-              {step === 1 && <>
-                <div className="form-kicker">STEP 02 — SCOPE & SERVICES</div><h3>What do you need help with?</h3><p className="form-intro">Describe the work in your own words, then select the expertise you think you need. You can choose more than one.</p>
-                <label>Briefly describe your project <span>*</span><textarea rows={5} value={brief.description} onChange={e => update('description', e.target.value)} placeholder="What do you want to build or achieve? Include any important requirements you already know." /></label>
-                <div className="field-label">Which services might you need? <span>*</span></div>
-                <div className="service-options">{serviceOptions.map(service => <button type="button" key={service} className={brief.services.includes(service) ? 'service-option selected' : 'service-option'} onClick={() => toggleService(service)}><span className="option-check">{brief.services.includes(service) && <Check size={13} />}</span>{service}</button>)}</div>
-              </>}
-
-              {step === 2 && <>
-                <div className="form-kicker">STEP 03 — EXPECTATIONS</div><h3>Set a budget and timeline.</h3><p className="form-intro">These are starting estimates, not commitments. Choose the closest range if you are unsure.</p>
-                <label>What is your estimated budget? <span>*</span><select value={brief.budget} onChange={e => update('budget', e.target.value)}><option value="">Select budget range</option>{['Below ₦5 million','₦5m – ₦20m','₦20m – ₦50m','₦50m – ₦100m','₦100m – ₦250m','Above ₦250m','Not sure yet'].map(x => <option key={x}>{x}</option>)}</select></label>
-                <label>When would you like to begin? <span>*</span><select value={brief.timeline} onChange={e => update('timeline', e.target.value)}><option value="">Select expected timeline</option>{['As soon as possible','Within 1–3 months','Within 3–6 months','Within 6–12 months','More than a year from now','Still exploring'].map(x => <option key={x}>{x}</option>)}</select></label>
-              </>}
-
-              {step === 3 && <>
-                <div className="form-kicker">STEP 04 — CONTACT</div><h3>How can we reach you?</h3><p className="form-intro">Add contact details so your brief can be associated with you. This prototype does not send messages.</p>
-                <label>Your name <span>*</span><input value={brief.name} onChange={e => update('name', e.target.value)} placeholder="Full name" /></label>
-                <label>Email address <span>*</span><input type="email" value={brief.email} onChange={e => update('email', e.target.value)} placeholder="you@example.com" /></label>
-                <label>Phone number <small>Optional</small><input type="tel" value={brief.phone} onChange={e => update('phone', e.target.value)} placeholder="e.g. 080..." /></label>
-              </>}
-
-              {step === 4 && <>
-                <div className="form-kicker">STEP 05 — FINAL REVIEW</div><h3>Take a look before you finish.</h3><p className="form-intro">Check that the information below is accurate. You can go back to any section to make changes.</p>
-                <div className="review-list">{summaryRows.map(([label, value]) => <div className="review-row" key={label}><span>{label}</span><strong>{value || 'Not provided'}</strong></div>)}</div>
-                <p className="review-disclaimer"><ShieldCheck size={16} /> Finishing this step only marks the brief as ready in this prototype. It will not contact providers or submit an enquiry.</p>
-              </>}
-
-              {error && <p className="form-error" role="alert">{error}</p>}
-              <div className="form-actions">
-                {step > 0 && <button className="back-button" onClick={back}><ArrowLeft size={16} /> Back</button>}
-                <button className="primary-button" onClick={step === 4 ? submitBrief : next}>{step === 4 ? 'Finish brief' : 'Continue'} <ArrowRight size={16} /></button>
+              <div id="agent-app">
+                <div data-ns-slot="chat"></div>
+                <div id="ai-settings" className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-settings-heading" hidden={!connecting} data-more={more || undefined} onClick={event => { if (event.target === event.currentTarget) setConnecting(false) }}>
+                  <div className="sheet-body">
+                    <h2 id="ai-settings-heading">{needsKey() ? 'Connect an AI.' : 'Your AI.'}</h2>
+                    <p className="lead">Paste a key from your AI account. Your messages and house details go to that provider.</p>
+                    <div data-ns-slot="settings"></div>
+                    <div className="sheet-end">
+                      <button type="button" className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options'}</button>
+                      {waiting && !onBrief
+                        ? <button type="button" className="link" onClick={withoutAi}>Continue without AI</button>
+                        : <button type="button" className="link" onClick={() => setConnecting(false)}>Close</button>}
+                    </div>
+                    <details className="behind">
+                      <summary>Who’s doing the work</summary>
+                      <div data-ns-slot="header"></div>
+                      <div data-ns-slot="agents"></div>
+                    </details>
+                  </div>
+                </div>
               </div>
-              <div className="required-note"><span>*</span> Required fields</div>
-            </div>
+              {screen === 'describe' && <ul className="ideas">
+                {ideas.map(idea => <li key={idea}><button type="button" className="link" onClick={() => { const input = chatInput(); if (input) { input.value = idea; input.focus() } }}>{idea}</button></li>)}
+              </ul>}
+              <p id="assistant-status" role="status"></p>
+              <p className="assistant-links">
+                <button type="button" className="link" aria-controls="ai-settings" onClick={() => setConnecting(true)}>AI settings</button>
+                {screen === 'result' && <button type="button" className="link" onClick={() => setEditing(true)}>Edit by hand</button>}
+              </p>
+            </section>
           </div>
-        )}
-      </section>
 
-      <section className="services-section" id="services">
-        <div className="section-heading"><div><div className="eyebrow">THE RIGHT PEOPLE, CLEARER STEPS</div><h2>Expertise for every<br /><em>stage of the build.</em></h2></div><p>Construction brings many moving parts together. Start by understanding the expertise your project needs.</p></div>
-        <div className="service-grid">
-          {[{ icon: Building2, title: 'Architecture & design', detail: 'Shape the brief, spaces and design direction.' }, { icon: HardHat, title: 'Structural engineering', detail: 'Plan safe, buildable structural solutions.' }, { icon: ClipboardList, title: 'Quantity surveying', detail: 'Understand scope, quantities and cost.' }, { icon: Compass, title: 'Construction & project delivery', detail: 'Find the right expertise to move work forward.' }].map(({ icon: Icon, title, detail }, index) => <article className="service-card" key={title}><div className="service-card-top"><span>0{index + 1}</span><Icon size={21} strokeWidth={1.6} /></div><h3>{title}</h3><p>{detail}</p><span className="card-arrow"><ArrowUpRight size={18} /></span></article>)}
+          {screen === 'questions' && <Questions
+            key={asking.join()} brief={brief} asking={asking.length ? asking : ['location']}
+            onAnswer={part => setBrief(old => ({ ...old, ...part }))} onDone={finishQuestions} onBack={() => (full.current ? go('describe') : go('result', true))}
+          />}
+
+          {screen === 'result' && <div className="work-right">
+            <BriefCard brief={brief} onEdit={editRow} />
+            <div className="brief-next">
+              {financeUrl && <a className="button" href={financeUrl} target="_blank" rel="noopener">Explore financing</a>}
+              <button type="button" className="link" onClick={() => window.print()}>Save as PDF</button>
+              <button type="button" className="link" onClick={startAgain}>Start again</button>
+            </div>
+            {financeUrl && <p className="brief-small">Kobo & Key is a separate demo site. It can ask to see this house, and you choose what to share.</p>}
+          </div>}
         </div>
-      </section>
 
-      <section className="process-section" id="how-it-works">
-        <div className="process-intro"><div className="eyebrow">A MORE THOUGHTFUL PROCESS</div><h2>Less guesswork.<br /><em>Better groundwork.</em></h2></div>
-        <div className="process-steps"><div><span>01</span><h3>Describe your project</h3><p>Share what you want to build, where you are, and what you already know.</p></div><div><span>02</span><h3>Get your brief in order</h3><p>Turn scattered ideas into a clearer scope and a structured request.</p></div><div><span>03</span><h3>Choose your next step</h3><p>Review suggested expertise and decide what happens next. You remain in control.</p></div></div>
-      </section>
-      <footer className="footer"><a className="brand" href="/"><span className="brand-mark"><Building2 size={18} /></span><span>agentic<span className="brand-light">build</span></span></a><span>BUILD WITH CLARITY. MOVE WITH CONFIDENCE.</span><span>© 2026 AGENTICBUILD</span></footer>
-    </main>
+        {editing && <div className="studio-screen"><Studio onDone={() => setEditing(false)} /></div>}
+      </main>
+    </>
   )
 }
-
-export default App
