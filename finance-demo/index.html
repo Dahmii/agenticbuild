@@ -88,7 +88,7 @@
       <!-- The official chat stays on the page. Each screen shows the part it needs. -->
       <div id="agent-app" data-for="connect bring result papers" hidden>
         <section id="connect-screen" class="narrow" data-for="connect" hidden>
-          <h1 tabindex="-1" id="connect-title">Connect an AI first.</h1>
+          <h1 tabindex="-1" id="connect-title">Connect an AI.</h1>
           <p class="lead" id="connect-why"></p>
           <div data-ns-slot="settings"></div>
           <div class="connect-end">
@@ -103,12 +103,13 @@
         </section>
         <div class="narrow bring-words" data-for="bring" hidden>
           <h1 tabindex="-1" id="bring-title">Bringing your house.</h1>
-          <p class="lead">AgenticBuild opens its own window. You choose what to share there.</p>
+          <p class="lead" id="bring-note" role="status"></p>
         </div>
         <div data-ns-slot="chat" data-for="bring result papers"></div>
         <div class="actions bring-end" data-for="bring" hidden>
           <button type="button" class="button" id="bring-again" hidden>Try again</button>
           <button type="button" class="link" id="bring-own">Type my own numbers</button>
+          <button type="button" class="link" id="bring-ai" aria-controls="connect-screen">Use my AI instead</button>
         </div>
         <p id="assistant-status" class="small" role="status"></p>
         <button type="button" class="link ai-settings" id="ai-settings" aria-controls="connect-screen" data-for="result papers" hidden>AI settings</button>

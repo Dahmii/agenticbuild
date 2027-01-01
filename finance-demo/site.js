@@ -1,6 +1,7 @@
 // Shows one screen at a time and starts the official Agentic Web runtime.
-import { EXAMPLE, PAPERS, allGiven, budgetStart, getState, loanOf, naira, onChange, problemWith, repayment, reset, setPaper, setPlan, short } from "./js/finance.js"
+import { EXAMPLE, PAPERS, allGiven, budgetStart, getState, loanOf, naira, onChange, problemWith, repayment, reset, setPaper, setPlan, setProject, short } from "./js/finance.js"
 import { House } from "./js/house.js"
+import { askForHouse, projectFrom } from "./js/partner.js"
 
 const byId = id => document.getElementById(id)
 const make = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className })
@@ -17,6 +18,7 @@ const note = {
 
 const screens = [...document.querySelectorAll("[data-for]")]
 let screen = "home"
+let asking = null // the request to AgenticBuild that is waiting for the visitor
 let changing = false // one answer is being changed, not the whole set
 
 // A screen needs the answers that come before it.
@@ -30,7 +32,7 @@ function allowed(to) {
 }
 
 function show(to) {
-  if (to !== screen) quiet()
+  if (to !== screen) { quiet(); asking?.abort() }
   screen = to
   document.body.dataset.screen = to
   for (const part of screens) part.hidden = !part.dataset.for.split(" ").includes(to)
@@ -280,6 +282,7 @@ const chatInput = () => app.querySelector(".ns-input")
 const needsKey = () => app.hasAttribute("data-needs-key")
 const quiet = () => app.classList.add("quiet") // an old reply doesn't belong on a new screen
 let loaded = false
+let partner = "" // AgenticBuild's address, from this site's own manifest
 let before = "home" // where the visitor was when we asked for a key
 
 function say(words) {
@@ -288,9 +291,44 @@ function say(words) {
 }
 function bring() {
   if (!loaded) { note.set("say", BRING); return go("bring") }
-  if (needsKey()) return connect(BRING)
+  if (needsKey()) return bringWithoutAi()
   go("bring")
+  drawBring()
   say(BRING)
+}
+
+// Without an AI, the page asks AgenticBuild itself. The visitor agrees and chooses there either way.
+async function bringWithoutAi() {
+  go("bring")
+  asking?.abort()
+  const mine = asking = new AbortController()
+  drawBring()
+  app.classList.remove("quiet") // the official card that opens the window shows in the chat
+  let reason = "Nothing was shared. You can try again, or type your own numbers."
+  try {
+    const answer = await askForHouse(partner, mine.signal)
+    if (mine.signal.aborted) return
+    if (answer?.ok) { asking = null; return void setProject(projectFrom(answer.shared)) }
+    if (/no house/i.test(answer?.reason)) reason = NO_HOUSE
+  } catch (error) {
+    if (mine.signal.aborted) return
+    console.warn("AgenticBuild shared nothing.", error)
+  }
+  asking = null
+  quiet()
+  drawBring(reason)
+}
+const NO_HOUSE = "There’s no house on AgenticBuild in this browser yet. Plan one there, then try again."
+function drawBring(problem = "") {
+  byId("bring-title").textContent = problem ? "Your house isn’t here yet." : "Bringing your house."
+  byId("bring-note").textContent = problem || "AgenticBuild opens its own window. You choose what to share there."
+  if (problem === NO_HOUSE) {
+    const link = Object.assign(make("a", "Open AgenticBuild"), { href: partner, target: "_blank", rel: "noopener" })
+    byId("bring-note").append(" ", link)
+  }
+  byId("bring-again").hidden = !problem
+  byId("bring-ai").hidden = !needsKey()
+  app.classList.remove("answer")
 }
 function connect(words = "") {
   note.set("say", words)
@@ -299,7 +337,7 @@ function connect(words = "") {
 }
 function drawAssistant() {
   const waiting = note.get("say")
-  byId("connect-title").textContent = needsKey() ? "Connect an AI first." : "Your AI."
+  byId("connect-title").textContent = needsKey() ? "Connect an AI." : "Your AI."
   byId("connect-why").textContent = waiting === BRING ? "It asks AgenticBuild for your house, and you choose what to share. Your messages go to the AI provider you pick." : "It answers your questions here. Your messages and numbers go to the AI provider you pick."
   byId("without-ai").textContent = needsKey() ? "Continue without AI" : "Close"
   chatInput()?.setAttribute("placeholder", PLACEHOLDERS[screen] ?? "Ask a question")
@@ -310,10 +348,11 @@ press("ai-settings", () => connect())
 press("without-ai", () => {
   const own = note.get("say") === BRING
   note.set("say", "")
-  if (own) ask()
+  if (own) bring()
   else go(before)
 })
 press("bring-again", bring)
+press("bring-ai", () => connect(BRING))
 press("bring-own", () => { note.set("say", ""); ask() })
 
 // Without a connected AI, keep the visitor's words and ask for one.
@@ -336,9 +375,8 @@ new MutationObserver(() => {
   busy = now
   if (busy) app.classList.remove("quiet")
   const failed = !busy && !getState().project
-  byId("bring-again").hidden = !failed
+  if (!needsKey()) drawBring(failed ? " " : "") // the assistant's own reply gives the reason
   app.classList.toggle("answer", failed) // it replied without a house, so let the visitor write back
-  byId("bring-title").textContent = failed ? "Your house isn’t here yet." : "Bringing your house."
   if (!busy) drawAssistant()
 }).observe(app, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-turn-active"] })
 
@@ -355,10 +393,14 @@ try {
   app.querySelector(".ns-settings")?.setAttribute("open", "")
   // The page already explains how to start, so drop the chat's own copy. Later problems still show here.
   if (needsKey()) app.querySelector("#ns-profile-hint").textContent = ""
+  partner = engine.top.manifest.allowed_peers[0]
   loaded = true
   drawAssistant()
   const waiting = note.get("say")
-  if (waiting && needsKey()) { if (screen === "bring") connect(waiting); else if (waiting !== BRING) chatInput().value = waiting }
+  if (waiting && needsKey()) {
+    if (waiting !== BRING) chatInput().value = waiting
+    else { note.set("say", ""); if (screen === "bring") bringWithoutAi() }
+  }
   else if (waiting) {
     note.set("say", "")
     if (waiting === BRING) go("bring", { replace: true })
