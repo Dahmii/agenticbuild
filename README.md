@@ -95,7 +95,7 @@ Official challenge repository: https://github.com/cognizant-ai-labs/agentic-web
 
 `finance-demo/` is a second, separate website: Kobo & Key, a made-up finance site with its own assistant. It shows how an independent agent can use an AgenticBuild project with the visitor's permission.
 
-1. The visitor asks the finance assistant to get their house.
+1. The visitor presses “Bring my house”, which asks the finance site's own assistant to get it.
 2. The chat asks them to allow contact with AgenticBuild. Nothing is fetched before that.
 3. AgenticBuild opens its own window. The visitor ticks what to share, or refuses.
 4. The finance site gets only the ticked parts, once.

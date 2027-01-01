@@ -8,7 +8,7 @@
       "description": "I can work out monthly repayments, and look at the house you sketched on AgenticBuild if you share it.",
       "tags": ["finance", "demo", "agentic-website"],
       "sample_queries": [
-        "Get my house from AgenticBuild and tell me what to prepare.",
+        "Bring my house from AgenticBuild.",
         "What papers do lenders often ask for?",
         "What would I repay each month on 40 million naira over 10 years at 20%?"
       ]
